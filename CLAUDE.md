@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.2" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.3" ...)`) when shipping a change.
 - **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
   `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
   - `v0.3.2`: last build without part sounds.
@@ -121,6 +121,27 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Horsepower and RPM gains show in the panel header; show a "not found in game" warning only when a value is missing.
 - Single-player only.
 
+## Next test: home PC (has audio), build 0.6.3
+
+Set up first: close the game, `git pull`, `dotnet build -c Release` (copies the DLL to Mods). The startup line in
+`Sledders\MelonLoader\Latest.log` should read "Sled Tuner v0.6.3". When the owner says they've tested, read that log
+and check each item below. All the log lines start with `[Sled_Tuner]`.
+
+1. **Boost gauge (0.6.1 HUD style)** on a few brands with a turbo. Log: "Boost gauge: following the game's RPM gauge
+   'Rpm' (brand ..., style ..., fill ... #RRGGBB, track ..., text ..., arc ... to ..., steps ...)". Ask the owner whether
+   each brand looks like its RPM gauge, keeps up with the throttle, and has a readable number. Expected styles from the
+   0.6.0 log: Polaris, Lynx and Arctic Cat have an Image fill (arc or bar), Retro has a needle and no number label.
+   Wrong colours or shape → `ReadStyle` in BrandGauge.cs. "can't use the sled's HUD style" warning → it fell back.
+2. **Sounds, by ear** (see Part sounds below): blow-off on a non-turbo sled with a turbo part, Big vs Upgraded,
+   louder exhaust, whistle on a non-turbo Patriot/ETEC. Log: "Part sounds: ..." lines, all AK_Success.
+3. **Exhaust retry (0.6.2)** on PRO RMK 165: either no "can't set volume" line, or "can't set volume on 'ExhaustEmitter'
+   yet ... Trying again" followed by "volume on 'ExhaustEmitter' set to x1.2". "gave up on the volume" = still broken.
+4. **Power** with F9 back to back. Log: "Build on <sled>: 165 -> 230 hp, ... rpm, ... kg; parts: ..." (when the build
+   changes) and "Timer: Stock/Tuned <sled>: 0-50 x.xx s   0-100 x.xx s   top ..." per run (0.6.3). Tuned runs should be
+   clearly quicker; compare times and the owner's feel, then tune part hp values in `PartsCatalog.cs` if needed.
+5. **Fuel** in a fuel-on mode. Log: "Fuel: fuelUsageMultiplier set to 1.15 (stock 1 x1.15, burns faster)" etc. Ask
+   whether the fuel bar drops faster with turbo parts and lasts longer with a fuel tank.
+
 ## Open items
 
 - **0.6.1 HUD-styled boost gauge is untested in game** (owner approved the mockups; size and placement from 0.6.0
@@ -149,8 +170,8 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   on" on SKS 700 and PRO RMK 165, with no "game set fuelUsageMultiplier" lines, so the mod and game agreed. 0.6.2 also
   logs the value it sets ("Fuel: fuelUsageMultiplier set to ..."). Same log: on PRO RMK 165's first spawn 'ExhaustEmitter'
   had no AkGameObj yet (volume failed), but it worked after F9; 0.6.2 retries failed volumes twice a second for 15 s.
-- **0.5.0 features work in game** (owner tested). Fuel use was off in the mode tested (`fuelUsageMultiplier` was 0;
-  the game's `FuelManager.RefreshFuelUsage` sets it and `enableFuelConsumption` when fuel settings change). 0.5.1 adopts
-  the game's new value as stock whenever it changes; **still to check in a mode with fuel on**: the log should say
-  "Fuel: game set fuelUsageMultiplier to ...", and fuel tanks should make fuel last longer.
+- **0.5.0 features work in game** (owner tested). Fuel use is 0 in modes without fuel (the game's
+  `FuelManager.RefreshFuelUsage` sets `fuelUsageMultiplier` and `enableFuelConsumption`); 0.5.1 adopts the game's new
+  value as stock whenever it changes. Confirmed in a fuel-on mode (see the fuel item above); the feel of faster burn
+  and longer tanks is still to check.
 - Ideas not started yet: part pictures, clutch tuning, saved custom builds (planned for the next big update), an RPM slider.

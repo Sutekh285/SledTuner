@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.2", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.3", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -50,6 +50,7 @@ namespace SledTuner
 
         // F9: flip between stock and your build while riding.
         bool _stockMode;
+        PerfTimer.Run _loggedRun;
         float _toastUntil = -1f;
         string _toast = "";
 
@@ -117,6 +118,11 @@ namespace SledTuner
                 {
                     float kmh = _sledBody.linearVelocity.magnitude * 3.6f;
                     _timer.Update(kmh, _audio.Rpm, Time.deltaTime, _sledName, _stockMode ? "Stock" : "Tuned");
+                    if (_timer.LastFinished != null && _timer.LastFinished != _loggedRun)
+                    {
+                        _loggedRun = _timer.LastFinished;
+                        LoggerInstance.Msg("Timer: " + _loggedRun.Mode + " " + _loggedRun.Sled + ": " + _timer.Describe(_loggedRun));
+                    }
                 }
             }
 
@@ -355,6 +361,7 @@ namespace SledTuner
             _fuelCtrl = null;
             _fuelUsage = _fuelEnabled = null;
             _stockMode = false; // the next sled starts with its build on
+            _lastBuildLog = null;
             _sledBody = null;
             _vehicle = null;
             _sledName = null;
@@ -372,9 +379,25 @@ namespace SledTuner
             foreach (var s in _stats)
                 if (s.Alive) s.Set(s.Original * EffectiveMult(s, t));
             _sledBody.mass = TunedMass(t);
+            LogBuild(t);
             SetFuel(FuelMult(t));
             if (_soundOn) _audio.Apply(t.Turbo, t.LoudPct);
             else _audio.Restore();
+        }
+
+        string _lastBuildLog;
+
+        /// <summary>Logs the build when it changes, so power can be compared from the log.</summary>
+        void LogBuild(PartTotals t)
+        {
+            var fitted = _catalog.Select(FittedPart).Where(p => !p.IsStock).Select(p => p.Name).ToArray();
+            string line = "Build on " + _sledName + ": " + StockHp.ToString("0", Inv) + " -> " + TunedHp(t).ToString("0", Inv) + " hp, " +
+                          StockRpm.ToString("0", Inv) + " -> " + TunedRpm(t).ToString("0", Inv) + " rpm, " +
+                          _originalMass.ToString("0", Inv) + " -> " + TunedMass(t).ToString("0", Inv) + " kg; parts: " +
+                          (fitted.Length > 0 ? string.Join(", ", fitted) : "all stock");
+            if (line == _lastBuildLog) return;
+            _lastBuildLog = line;
+            LoggerInstance.Msg(line);
         }
 
         void RestoreAll()
