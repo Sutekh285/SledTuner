@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.5.1" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.0" ...)`) when shipping a change.
 - **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
   `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
   - `v0.3.2`: last build without part sounds.
@@ -27,9 +27,20 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - `src/TuneProfile.cs`: per-sled save files.
 - `src/SledAudio.cs`: part sounds (turbo sounds, exhaust volume) through Wwise. Every entry point catches its own errors
   and turns sounds off for that sled, so audio problems can't break tuning. It also reads RPM (`get_Rpm`) and boost.
-- `src/BoostGauge.cs`: the round on-screen boost gauge (dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
+- `src/BrandGauge.cs`: the boost gauge in the sled's own HUD style (0.6.0). Each `VehicleScriptableObject` has a
+  `displayBrandStyle` (`DisplayScriptableObject`: `brandName`, `speedometerPrefab`, `fuelGaugeOnlyOffsetX`, `minimapUI`).
+  Styles in resources.assets: Ski-Doo, Lynx, Polaris, Arctic Cat, Ruffian, Retro, plus the default "Speedometer Modern".
+  `HudController.DOLDCNGAILF` instantiates the prefab under `speedMeterRoot` and takes its `Meter2` components in order:
+  speed, rpm, fuel (`rpmMeter` is the second). `Meter2.SetValue(float)` sets `fill`/`gaugeFill` `fillAmount` (zeroFill to
+  highFill up to `highValue`, highFill to maxFill up to `maxValue`, snapped to `fillSteps`), turns a `RetroSpeedMeter`
+  needle (`maxValue`, min/maxAngle), and writes the label as a whole number every `labelUpdateDeltaTime`. The mod
+  copies the RPM gauge object next to it, sets maxValue/highValue to the boost range, sets labelUpdateDeltaTime to 1e9
+  and writes "9.4" into the label itself. It follows the RPM gauge's active state and logs the copied parts and texts.
+  Falls back to `BoostGauge` (IMGUI) when there's no HUD or anything fails.
+- `src/BoostGauge.cs`: the mod's own round boost gauge (fallback; dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
 - `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
-- `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY).
+- `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY,
+  GaugeHud, GaugeSize, HudGaugeX/Y = screen-pixel offset of the HUD-style gauge from the game's RPM gauge).
 
 ## Features added in 0.5.0
 
@@ -107,6 +118,11 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Single-player only.
 
 ## Open items
+
+- **0.6.0 HUD-style boost gauge is untested in game.** Check the log lines "Boost gauge: copied the game's RPM gauge",
+  "parts" and "texts" on a few brands: is the copy placed well (default just above the game's RPM gauge), do the
+  number and unit read right, and does any brand print RPM numbers in its art (e.g. Retro's dial face) that would
+  look wrong for psi? Fallback is the mod's own gauge (untick "Match the sled's HUD").
 
 - **Part sounds: log test passed on the work PC (no audio there), not yet heard.** Tested 2026-12-01 with 0.4.1 on
   HCR 858 154 (Kitty858, no stock turbo) and PRO RMK 165 (Patriot850, stock turbo):

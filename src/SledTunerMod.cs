@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.5.1", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.0", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -56,7 +56,9 @@ namespace SledTuner
         // Performance timer and boost gauge.
         readonly PerfTimer _timer = new PerfTimer();
         readonly BoostGauge _gauge = new BoostGauge();
-        bool _timerOn = true, _gaugeOn = true;
+        BrandGauge _brand;
+        bool _timerOn = true, _gaugeOn = true, _gaugeHud = true;
+        float _gaugeScale = 1f; // size slider, 0.5-1.5
 
         // Fuel: the sled's own fuelUsageMultiplier, scaled by fuel parts.
         Component _fuelCtrl;
@@ -77,6 +79,7 @@ namespace SledTuner
             Directory.CreateDirectory(_dataDir);
             _catalog = PartsCatalog.LoadOrCreate(_dataDir, msg => LoggerInstance.Warning(msg));
             _audio = new SledAudio(msg => LoggerInstance.Msg(msg));
+            _brand = new BrandGauge(msg => LoggerInstance.Msg(msg), msg => LoggerInstance.Warning(msg));
             LoadSettings();
             LoggerInstance.Msg("Sled Tuner loaded with " + _catalog.Sum(c => c.Parts.Count - 1) +
                                " parts. Press F8 in game to open the tuning panel.");
@@ -116,6 +119,8 @@ namespace SledTuner
                     _timer.Update(kmh, _audio.Rpm, Time.deltaTime, _sledName, _stockMode ? "Stock" : "Tuned");
                 }
             }
+
+            UpdateBrandGauge();
 
             if (_saveAt > 0f && now >= _saveAt) SaveIfPending();
 
@@ -459,21 +464,49 @@ namespace SledTuner
             return turboLevel >= 2 ? 14f : turboLevel == 1 ? 9f : 0f;
         }
 
+        /// <summary>Should a boost gauge show now? Gives the current psi and the top of the scale.</summary>
+        bool BoostNow(out float psi, out float dialMax)
+        {
+            psi = dialMax = 0f;
+            if (_sledBody == null || !_gaugeOn || _audio.Broken) return false;
+            float peak = PeakPsi(_stockMode ? 0 : Totals().Turbo);
+            if (peak <= 0f) return false;
+            psi = _audio.Boost * peak;
+            dialMax = Mathf.Ceil((peak + 3f) / 5f) * 5f;
+            return true;
+        }
+
+        /// <summary>The HUD-style gauge is a copy of the game's RPM gauge, so it is updated here (once per frame).</summary>
+        void UpdateBrandGauge()
+        {
+            float psi, dialMax;
+            bool show = BoostNow(out psi, out dialMax) && _gaugeHud;
+            _brand.Scale = 0.75f * _gaugeScale;
+            _brand.Update(show, psi, dialMax);
+        }
+
         // ---- overlays (shown even when the panel is closed) -------------------------
         void DrawOverlays()
         {
             if (_sledBody == null) return;
             float now = Time.unscaledTime;
 
-            // Boost gauge, for sleds with a turbo (stock or fitted).
-            int level = _stockMode ? 0 : Totals().Turbo;
-            float peak = PeakPsi(level);
-            if (_gaugeOn && peak > 0f && !_audio.Broken)
+            // Boost gauge, for sleds with a turbo (stock or fitted): the sled's own HUD style when the game has one,
+            // otherwise the mod's drawn gauge.
+            float psi, dialMax;
+            if (BoostNow(out psi, out dialMax))
             {
-                float dialMax = Mathf.Ceil((peak + 3f) / 5f) * 5f;
-                _gauge.Draw(_audio.Boost * peak, dialMax, _open);
-                if (_gauge.Moved) { _gauge.Moved = false; _settingsSaveAt = now + 1f; }
+                if (_gaugeHud && _brand.UsingHud)
+                {
+                    if (_open) _brand.DrawDragHandle();
+                }
+                else
+                {
+                    _gauge.Size = 150f * _gaugeScale;
+                    _gauge.Draw(psi, dialMax, _open);
+                }
             }
+            if (_gauge.Moved || _brand.Moved) { _gauge.Moved = _brand.Moved = false; _settingsSaveAt = now + 1f; }
             if (_settingsSaveAt > 0f && now >= _settingsSaveAt) { _settingsSaveAt = -1f; SaveSettings(); }
 
             // Top-centre banner: F9 switch, timer running, or the last result.
@@ -527,6 +560,10 @@ namespace SledTuner
                         case "units": _timer.Mph = v.Equals("mph", StringComparison.OrdinalIgnoreCase); break;
                         case "gaugex": if (isNum) _gauge.X = f; break;
                         case "gaugey": if (isNum) _gauge.Y = f; break;
+                        case "gaugehud": _gaugeHud = v != "0"; break;
+                        case "gaugesize": if (isNum) _gaugeScale = Mathf.Clamp(f, 0.5f, 1.5f); break;
+                        case "hudgaugex": if (isNum) _brand.OffX = f; break;
+                        case "hudgaugey": if (isNum) _brand.OffY = f; break;
                     }
                 }
             }
@@ -544,6 +581,13 @@ namespace SledTuner
                 sb.AppendLine("Units=" + (_timer.Mph ? "mph" : "kmh"));
                 sb.AppendLine("GaugeX=" + _gauge.X.ToString("0", Inv));
                 sb.AppendLine("GaugeY=" + _gauge.Y.ToString("0", Inv));
+                sb.AppendLine("GaugeHud=" + (_gaugeHud ? "1" : "0"));
+                sb.AppendLine("GaugeSize=" + _gaugeScale.ToString("0.00", Inv));
+                if (!float.IsNaN(_brand.OffX) && !float.IsNaN(_brand.OffY))
+                {
+                    sb.AppendLine("HudGaugeX=" + _brand.OffX.ToString("0", Inv));
+                    sb.AppendLine("HudGaugeY=" + _brand.OffY.ToString("0", Inv));
+                }
                 File.WriteAllText(Path.Combine(_dataDir, "settings.cfg"), sb.ToString());
             }
             catch (Exception ex) { LoggerInstance.Warning("Could not save settings.cfg: " + ex.Message); }
@@ -977,9 +1021,23 @@ namespace SledTuner
             GUILayout.BeginHorizontal();
             bool gaugeOn = GUILayout.Toggle(_gaugeOn, " Boost gauge on");
             if (gaugeOn != _gaugeOn) { _gaugeOn = gaugeOn; SaveSettings(); }
+            GUILayout.Space(16);
+            bool gaugeHud = GUILayout.Toggle(_gaugeHud, " Match the sled's HUD");
+            if (gaugeHud != _gaugeHud) { _gaugeHud = gaugeHud; SaveSettings(); }
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("Reset position", _button, GUILayout.Width(120))) { _gauge.X = _gauge.Y = -1f; SaveSettings(); }
+            if (GUILayout.Button("Reset position", _button, GUILayout.Width(120))) { _gauge.X = _gauge.Y = -1f; _brand.ResetPosition(); SaveSettings(); }
             GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Size", GUILayout.Width(40));
+            float scale = GUILayout.HorizontalSlider(_gaugeScale, 0.5f, 1.5f);
+            GUILayout.Label(Mathf.RoundToInt(_gaugeScale * 100f) + "%", GUILayout.Width(45));
+            GUILayout.EndHorizontal();
+            if (Mathf.Abs(scale - _gaugeScale) > 0.001f) { _gaugeScale = Mathf.Round(scale * 20f) / 20f; _settingsSaveAt = Time.unscaledTime + 1f; }
+            if (_gaugeHud)
+                GUILayout.Label("<color=#AAAAAA>" + (_brand.UsingHud
+                    ? "Style: the sled's own HUD" + (_brand.Brand != "" ? " (" + _brand.Brand + ")" : "") + "."
+                    : _brand.Broken ? "Style: the mod's own gauge (the sled's HUD gauge couldn't be copied; see the log)."
+                    : "Style: the mod's own gauge until the game's HUD shows.") + "</color>", _small);
             int level = _stockMode ? 0 : Totals().Turbo;
             GUILayout.Label("<color=#AAAAAA>" + (PeakPsi(level) > 0f
                 ? "Boost now: " + (_audio.Boost * PeakPsi(level)).ToString("0.0", Inv) + " psi (peak " + PeakPsi(level).ToString("0", Inv) + ")"

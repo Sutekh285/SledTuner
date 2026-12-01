@@ -48,6 +48,10 @@
       <HintPath>$(ManagedPath)\UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.UIModule" Condition="Exists('$(ManagedPath)\UnityEngine.UIModule.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Wwise, the game's sound engine (for part sounds) -->
     <Reference Include="AK.Wwise.Unity.API" Condition="Exists('$(ManagedPath)\AK.Wwise.Unity.API.dll')">
       <HintPath>$(ManagedPath)\AK.Wwise.Unity.API.dll</HintPath>
