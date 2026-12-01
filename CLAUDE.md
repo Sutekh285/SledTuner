@@ -11,7 +11,10 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.3.2" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.4.0" ...)`) when shipping a change.
+- **Known-good builds:** git tag `v0.3.2` is the last build without part sounds (confirmed working in game). A copy of its
+  DLL is in `C:\Sledders Tuner Mod\Builds\SledTuner-0.3.2.dll` on the work PC. To go back: copy that DLL into
+  `<Sledders>\Mods`, or `git checkout v0.3.2` and build. Tag each version that's confirmed working in game.
 
 ## Files
 
@@ -20,6 +23,8 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - `src/VehicleInfo.cs`: reads the sled's `VehicleScriptableObject` (real name, horsePower, maxRpm).
 - `src/PartsCatalog.cs`: default parts list (written to `UserData/SledTuner/parts.cfg` on first run) and stock-rating guesses.
 - `src/TuneProfile.cs`: per-sled save files.
+- `src/SledAudio.cs`: part sounds (turbo sounds, exhaust volume) through Wwise. Every entry point catches its own errors
+  and turns sounds off for that sled, so audio problems can't break tuning. On/off is saved in `UserData/SledTuner/settings.cfg`.
 
 ## Testing workflow
 
@@ -58,6 +63,20 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   object `LevelEssentials` while the player was on foot.
 - **Shared preset assets** (ScriptableObjects) keep edits in memory after a sled despawns, so the scanner remembers
   each value's first-seen stock number and the mod restores everything when the sled goes away.
+- **Sound is Wwise**, not Unity audio (banks in `Sledders_Data\StreamingAssets\Audio\GeneratedSoundBanks\Windows`; the
+  `.txt` files there list every event, switch and parameter). Each sled keeps the engine sound it comes with
+  (`VehicleScriptableObject.engineAudioType`: Patriot850, Etec850, Kitty858, Ace900, Triple700, Etec850GgbQuiet,
+  Liberty700, Ctec4_998, Twin700; Ace900 and Ctec4_998 are 4-strokes).
+- **Turbo sound in the game:** only sleds with `isTurboOn` get a `TurboSoundController` (fetched at spawn into a private
+  field on `SnowmobileControllerBase`, then `UpdateSound` every frame from `SnowmobileController.UpdateGraphics`). It plays
+  a blow-off event when you let off the throttle (`evt_local_2stroke_turbo_release` / `evt_local_4stroke_turbo_release`,
+  sized by RTPC `gp_turbo_pressure`). The turbo **whistle** is inside the engine sound, picked by switch `sw_IsTurbo`, and
+  only the ETEC 850 and Patriot 9R engine banks contain one.
+- **What the mod does for sound (0.4.0):** turbo parts on a non-turbo sled set `sw_IsTurbo=True`, then either hook up the
+  game's own `TurboSoundController` (if the sled has one) or post the blow-off event itself from throttle (`gp_throttle`
+  RTPC) and RPM. On a stock-turbo sled, turbo parts scale `pressureReleaseVolume` (x1.25 / x1.6). Big Turbo = bigger
+  blow-off than Upgraded Turbo. Exhaust parts change engine loudness with `SetGameObjectOutputBusVolume` on the engine and
+  exhaust emitters (the engine sound itself isn't swapped). Parts get `turbo=1|2` and `loud=%` in parts.cfg.
 - **IMGUI:** anything that changes how many controls draw (tabs, foldouts, rescans) goes through `Defer()` so it runs
   on the next Layout pass, avoiding "Getting control N's position" errors.
 
@@ -69,6 +88,12 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Single-player only.
 
 ## Open items
+
+- **Part sounds (0.4.0) are untested in game.** Check: turbo parts on a non-turbo sled (blow-off when letting off the
+  throttle; whistle only on ETEC/Patriot engines), Big vs Upgraded Turbo difference, exhaust louder/quieter, the "Part
+  sounds" toggle on the Sliders tab, and `Latest.log` lines starting "Part sounds:". Things not known yet: the range of
+  `gp_turbo_pressure` (the mod sends 0–100) and whether switching `sw_IsTurbo` mid-ride changes the playing engine sound
+  (it may need the engine restarted). If it misbehaves, the known-good build is tag `v0.3.2`.
 
 - **Power feel is untested.** The owner will compare Stock vs Full build back to back with a controller at home.
   If upgrades feel weak or too strong, adjust part hp values in `PartsCatalog.cs` (or the user's `parts.cfg`).

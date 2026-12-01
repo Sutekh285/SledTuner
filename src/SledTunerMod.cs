@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.3.2", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.4.0", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -44,6 +44,10 @@ namespace SledTuner
         List<TunableStat> _stats = new List<TunableStat>();
         TuneProfile _profile = new TuneProfile();
 
+        // Part sounds (turbo and exhaust). Can be switched off; errors in it never stop the tuning.
+        SledAudio _audio;
+        bool _soundOn = true;
+
         // ---- styles (created lazily inside OnGUI) -----------------------------
         bool _stylesReady;
         GUIStyle _window, _rich, _small, _big, _header, _button, _onButton, _tabButton;
@@ -57,6 +61,8 @@ namespace SledTuner
             _dataDir = Path.Combine(Path.Combine(Path.GetDirectoryName(Application.dataPath), "UserData"), "SledTuner");
             Directory.CreateDirectory(_dataDir);
             _catalog = PartsCatalog.LoadOrCreate(_dataDir, msg => LoggerInstance.Warning(msg));
+            _audio = new SledAudio(msg => LoggerInstance.Msg(msg));
+            LoadSettings();
             LoggerInstance.Msg("Sled Tuner loaded with " + _catalog.Sum(c => c.Parts.Count - 1) +
                                " parts. Press F8 in game to open the tuning panel.");
         }
@@ -81,10 +87,14 @@ namespace SledTuner
                     FindSled(false);
                 }
             }
-            else if (_keepApplied && now >= _nextEnforce)
+            else
             {
-                _nextEnforce = now + 1f;
-                ApplyAll();
+                if (_keepApplied && now >= _nextEnforce)
+                {
+                    _nextEnforce = now + 1f;
+                    ApplyAll();
+                }
+                if (_soundOn) _audio.Update(Time.deltaTime);
             }
 
             if (_saveAt > 0f && now >= _saveAt) SaveIfPending();
@@ -294,6 +304,7 @@ namespace SledTuner
                 _profile.StockHp = _vehicle != null && _vehicle.HorsePower > 0f ? _vehicle.HorsePower : PartsCatalog.GuessStockHp(_sledName);
             if (_profile.StockRpm <= 0f)
                 _profile.StockRpm = _vehicle != null && _vehicle.MaxRpm > 0f ? _vehicle.MaxRpm : PartsCatalog.GuessStockRpm(_sledName);
+            _audio.Attach(root, _vehicle);
             ApplyAll();
 
             _status = _stats.Count > 0
@@ -306,6 +317,7 @@ namespace SledTuner
         {
             // Put shared preset assets back to stock so a sled spawned later starts clean.
             RestoreAll();
+            _audio.Detach();
             _sledBody = null;
             _vehicle = null;
             _sledName = null;
@@ -321,6 +333,8 @@ namespace SledTuner
             foreach (var s in _stats)
                 if (s.Alive) s.Set(s.Original * EffectiveMult(s, t));
             _sledBody.mass = TunedMass(t);
+            if (_soundOn) _audio.Apply(t.Turbo, t.LoudPct);
+            else _audio.Restore();
         }
 
         void RestoreAll()
@@ -328,6 +342,30 @@ namespace SledTuner
             foreach (var s in _stats)
                 if (s.Alive) s.Set(s.Original);
             if (_sledBody != null) _sledBody.mass = _originalMass;
+            _audio.Restore();
+        }
+
+        // Settings that apply to every sled (UserData/SledTuner/settings.cfg).
+        void LoadSettings()
+        {
+            try
+            {
+                string path = Path.Combine(_dataDir, "settings.cfg");
+                if (!File.Exists(path)) return;
+                foreach (var line in File.ReadAllLines(path))
+                {
+                    var kv = line.Split('=');
+                    if (kv.Length == 2 && kv[0].Trim().Equals("PartSounds", StringComparison.OrdinalIgnoreCase))
+                        _soundOn = kv[1].Trim() != "0";
+                }
+            }
+            catch (Exception ex) { LoggerInstance.Warning("Could not read settings.cfg: " + ex.Message); }
+        }
+
+        void SaveSettings()
+        {
+            try { File.WriteAllText(Path.Combine(_dataDir, "settings.cfg"), "PartSounds=" + (_soundOn ? "1" : "0") + "\n"); }
+            catch (Exception ex) { LoggerInstance.Warning("Could not save settings.cfg: " + ex.Message); }
         }
 
         void Changed()
@@ -619,6 +657,10 @@ namespace SledTuner
             if (MultSlider(wLabel, ref w, 0.5f, 1.5f)) { _profile.WeightMult = w; Changed(); }
 
             _keepApplied = GUILayout.Toggle(_keepApplied, " Keep re-applying every second (in case the game resets values)");
+            bool sound = GUILayout.Toggle(_soundOn, " Part sounds (turbo sounds, louder or quieter exhaust)");
+            if (sound != _soundOn) { _soundOn = sound; SaveSettings(); Changed(); }
+            if (!string.IsNullOrEmpty(_audio.Status))
+                GUILayout.Label("<color=" + (_audio.Broken ? "#FF8866" : "#AAAAAA") + ">" + _audio.Status + "</color>", _small);
             GUILayout.Space(6);
 
             bool adv = GUILayout.Toggle(_showAdvanced, (_showAdvanced ? "[-] " : "[+] ") +
@@ -648,6 +690,11 @@ namespace SledTuner
                 any = true;
                 GUILayout.Label("<color=#FFED1A>Weight</color>  Rigidbody.mass:  " + Num(_originalMass) + " → <b>" +
                                 Num(mass) + "</b>  " + Pct(mass / _originalMass), _small);
+            }
+            if (_soundOn && !string.IsNullOrEmpty(_audio.Status))
+            {
+                any = true;
+                GUILayout.Label("<color=#FFED1A>Sound</color>  " + _audio.Status, _small);
             }
             if (!any) GUILayout.Label("<color=#888888>Nothing changed. The sled is stock.</color>", _small);
         }

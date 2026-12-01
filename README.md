@@ -24,6 +24,18 @@ RPM works the same way: each sled has a stock RPM rating (e.g. 850 → 8150 rpm,
 
 If the mod can't find matching values in the game, the header says so: horsepower or RPM turns grey with **"not found in game"**, and a red line lists any missing handling categories (grip, steering, suspension). Upgrades for those won't change the sled until the matching is fixed. When everything is found, the warnings don't appear.
 
+## Part sounds
+
+Each sled keeps its own engine sound. Parts change it like this:
+
+- **Turbo parts** switch on the game's turbo sounds on sleds that don't come with a turbo: the blow-off "pssh" when you
+  let off the throttle, and the turbo whistle on engines the game has one for (ETEC 850, Patriot 9R). The **Big Turbo Kit**
+  has a bigger blow-off than the **Upgraded Turbo**. On sleds that already have a turbo, both make the stock blow-off bigger.
+- **Exhaust parts** make the engine louder (single pipe +20%, race pipe +35%) or quieter (silencer −30%).
+
+Turn it off with **Part sounds** on the Sliders tab. If anything goes wrong with sound, the mod switches sounds off
+for that sled and keeps tuning working. The last build without sounds is saved as git tag `v0.3.2`.
+
 ## Editing parts
 
 `Sledders\UserData\SledTuner\parts.cfg` is created the first time you run the mod. Add parts or change numbers there, then restart the game. One part per line:
@@ -33,7 +45,8 @@ Exhaust  | Lightweight Single Pipe  | hp=8, kg=-4
 Track    | Deep Powder Track        | grip=12, kg=2
 ```
 
-Effects: `hp`, `rpm`, `kg`, `grip`, `steer`, `susp`, `speed` (the last four are percent). Delete the file to get the default list back.
+Effects: `hp`, `rpm`, `kg`, `grip`, `steer`, `susp`, `speed` (the last four are percent). Sound: `turbo=1` (turbo sounds)
+or `turbo=2` (big turbo sounds), and `loud=` (engine volume in percent, negative for quieter). Delete the file to get the default list back.
 
 ## How it finds the stats
 

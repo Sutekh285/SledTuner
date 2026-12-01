@@ -11,6 +11,9 @@ namespace SledTuner
     {
         public string Name;
         public float Hp, Rpm, Kg, GripPct, SteerPct, SuspPct, SpeedPct;
+        /// <summary>Sound: 1 = turbo sounds, 2 = big turbo sounds. LoudPct = engine volume change in percent.</summary>
+        public int Turbo;
+        public float LoudPct;
         public bool IsStock;
 
         /// <summary>"Lightweight Single Pipe (+8 hp, -4 kg)"</summary>
@@ -30,6 +33,10 @@ namespace SledTuner
             if (SteerPct != 0) bits.Add("steer " + Signed(SteerPct) + "%");
             if (SuspPct != 0) bits.Add("susp " + Signed(SuspPct) + "%");
             if (SpeedPct != 0) bits.Add("rpm/speed " + Signed(SpeedPct) + "%");
+            if (Turbo >= 2) bits.Add("big turbo sound");
+            else if (Turbo == 1) bits.Add("turbo sound");
+            if (LoudPct > 0) bits.Add(Signed(LoudPct) + "% louder");
+            else if (LoudPct < 0) bits.Add(Signed(-LoudPct).TrimStart('+') + "% quieter");
             return bits;
         }
 
@@ -48,12 +55,15 @@ namespace SledTuner
     /// <summary>Totals for every part fitted on a sled.</summary>
     public struct PartTotals
     {
-        public float Hp, Rpm, Kg, GripPct, SteerPct, SuspPct, SpeedPct;
+        public float Hp, Rpm, Kg, GripPct, SteerPct, SuspPct, SpeedPct, LoudPct;
+        public int Turbo;
 
         public void Add(Part p)
         {
             Hp += p.Hp; Rpm += p.Rpm; Kg += p.Kg; GripPct += p.GripPct;
             SteerPct += p.SteerPct; SuspPct += p.SuspPct; SpeedPct += p.SpeedPct;
+            LoudPct += p.LoudPct;
+            if (p.Turbo > Turbo) Turbo = p.Turbo;
         }
     }
 
@@ -67,11 +77,12 @@ namespace SledTuner
 @"# Sled Tuner parts list. Edit freely, then restart the game.
 # Format:   Category | Part name | effects
 # Effects:  hp=  rpm=  kg=  grip=  steer=  susp=  speed=   (grip/steer/susp/speed are percent)
+# Sound:    turbo=1 (turbo sounds) or turbo=2 (big turbo sounds),  loud=  (engine volume, percent; negative = quieter)
 # Every category automatically gets a 'Stock' option first. Categories show in this order.
 
-Exhaust  | Lightweight Single Pipe    | hp=8, rpm=100, kg=-4
-Exhaust  | High-Flow Race Pipe        | hp=10, rpm=150, kg=-3
-Exhaust  | Slip-On Silencer           | hp=3, kg=-2
+Exhaust  | Lightweight Single Pipe    | hp=8, rpm=100, kg=-4, loud=20
+Exhaust  | High-Flow Race Pipe        | hp=10, rpm=150, kg=-3, loud=35
+Exhaust  | Slip-On Silencer           | hp=3, kg=-2, loud=-30
 
 Intake   | Open Air Intake            | hp=3
 Intake   | Ram Air Intake             | hp=4, kg=-1
@@ -84,8 +95,8 @@ Clutch   | Mountain Clutch Kit        | rpm=200, grip=1
 Clutch   | Race Clutch Kit            | rpm=300
 
 Tune / Turbo | Stage 1 ECU Tune       | hp=12, rpm=200
-Tune / Turbo | Upgraded Turbo         | hp=70, kg=12
-Tune / Turbo | Big Turbo Kit          | hp=85, kg=14
+Tune / Turbo | Upgraded Turbo         | hp=70, kg=12, turbo=1
+Tune / Turbo | Big Turbo Kit          | hp=85, kg=14, turbo=2
 
 Track    | Deep Powder Track          | grip=12, kg=2
 Track    | Trail Track                | grip=8, steer=3
@@ -138,6 +149,7 @@ Shocks   | Race Shocks                | susp=18, kg=-1
                 }
 
                 var part = new Part { Name = cols[1].Trim() };
+                bool soundSet = false;
                 if (cols.Length >= 3)
                 {
                     foreach (var eff in cols[2].Split(','))
@@ -155,13 +167,29 @@ Shocks   | Race Shocks                | susp=18, kg=-1
                             case "steer": part.SteerPct = v; break;
                             case "susp": part.SuspPct = v; break;
                             case "speed": part.SpeedPct = v; break;
+                            case "turbo": part.Turbo = Math.Max(0, Math.Min(2, (int)Math.Round(v))); soundSet = true; break;
+                            case "loud": part.LoudPct = v; soundSet = true; break;
                             default: warn("parts.cfg line " + (i + 1) + ": unknown effect '" + kv[0].Trim() + "'"); break;
                         }
                     }
                 }
+                // parts.cfg files written before 0.4.0 have no sound settings; give the default parts theirs.
+                if (!soundSet) DefaultSound(part);
                 cat.Parts.Add(part);
             }
             return cats;
+        }
+
+        static void DefaultSound(Part p)
+        {
+            switch (p.Name.ToLowerInvariant())
+            {
+                case "upgraded turbo": p.Turbo = 1; break;
+                case "big turbo kit": p.Turbo = 2; break;
+                case "lightweight single pipe": p.LoudPct = 20f; break;
+                case "high-flow race pipe": p.LoudPct = 35f; break;
+                case "slip-on silencer": p.LoudPct = -30f; break;
+            }
         }
 
         /// <summary>A starting horsepower rating guessed from the sled's name. Adjustable in the panel.</summary>

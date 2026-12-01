@@ -48,6 +48,15 @@
       <HintPath>$(ManagedPath)\UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- Wwise, the game's sound engine (for part sounds) -->
+    <Reference Include="AK.Wwise.Unity.API" Condition="Exists('$(ManagedPath)\AK.Wwise.Unity.API.dll')">
+      <HintPath>$(ManagedPath)\AK.Wwise.Unity.API.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AK.Wwise.Unity.MonoBehaviour" Condition="Exists('$(ManagedPath)\AK.Wwise.Unity.MonoBehaviour.dll')">
+      <HintPath>$(ManagedPath)\AK.Wwise.Unity.MonoBehaviour.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <!-- After building, copy the mod straight into the game's Mods folder if it exists. -->
