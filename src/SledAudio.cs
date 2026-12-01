@@ -41,8 +41,12 @@ namespace SledTuner
 
         // Our own blow-off for sleds where the game's turbo script isn't available
         GameObject _ownEmitter;
-        float _pressure, _throttleScale = 1f, _prevThrottle, _cooldown;
-        bool _ownDriver, _loggedPost;
+        float _pressure, _throttleScale = 1f, _prevThrottle, _cooldown, _engineOnTime;
+        bool _ownDriver, _loggedPost, _throttleSeen;
+        int _blowOffs;
+
+        // Last volume logged per emitter, so the once-a-second re-apply doesn't spam the log.
+        readonly Dictionary<GameObject, float> _loggedVolume = new Dictionary<GameObject, float>();
 
         // Current request
         int _turboLevel;
@@ -72,6 +76,8 @@ namespace SledTuner
             _turboField = null;
             _rpmProp = null;
             _attached = false;
+            _loggedVolume.Clear();
+            _lastGamePressure = 0f;
             if (_ownEmitter != null) UnityEngine.Object.Destroy(_ownEmitter);
             _ownEmitter = null;
         }
@@ -151,7 +157,10 @@ namespace SledTuner
 
             if (_engineGo == null) Status = "Engine sound not found on this sled, so part sounds are off.";
             _log("Part sounds: engine " + (eng.Length > 0 ? eng : "unknown") + (_fourStroke ? " (4-stroke)" : " (2-stroke)") +
-                 ", stock turbo " + (_stockTurbo ? "yes" : "no") + ", game turbo script " + (_gameTurbo != null ? "found" : "not found"));
+                 ", stock turbo " + (_stockTurbo ? "yes" : "no") + ", game turbo script " + (_gameTurbo != null ? "found" : "not found") +
+                 ", engine emitter " + (_engineGo != null ? "'" + _engineGo.name + "'" : "MISSING") +
+                 ", exhaust emitter " + (_exhaustGo != null ? "'" + _exhaustGo.name + "'" : "none") +
+                 ", rpm reading " + (_rpmProp != null ? "ok" : "missing"));
         }
 
         // ---- applying -------------------------------------------------------------
@@ -184,7 +193,9 @@ namespace SledTuner
             {
                 if (!_switchOn)
                 {
-                    AkUnitySoundEngine.SetSwitch("sw_IsTurbo", "True", _engineGo);
+                    var r = AkUnitySoundEngine.SetSwitch("sw_IsTurbo", "True", _engineGo);
+                    _log("Part sounds: turbo whistle switch (sw_IsTurbo=True) on '" + _engineGo.name + "': " + r +
+                         (r.ToString() == "AK_Success" ? " (accepted; only ETEC 850 and Patriot 9R engines have a whistle)" : " (NOT accepted)"));
                     _switchOn = true;
                 }
                 if (!_hookedGameTurbo && !_ownDriver) StartTurbo();
@@ -194,7 +205,30 @@ namespace SledTuner
             }
 
             Status = notes.Count > 0 ? "Sound: " + string.Join(", ", notes.ToArray()) : "";
+            if (_hookedGameTurbo || (_stockTurbo && _turboLevel > 0)) WatchGameTurbo();
         }
+
+        float _lastGamePressure;
+
+        /// <summary>
+        /// When the game's own turbo script plays the blow-off we can't see it directly, but it sets
+        /// gp_turbo_pressure on its emitter each time. Log when that value changes (checked once a second).
+        /// </summary>
+        void WatchGameTurbo()
+        {
+            Component turbo = _turboField != null && _base != null ? _turboField.GetValue(_base) as Component : null;
+            if (turbo == null) turbo = _gameTurbo;
+            if (turbo == null) return;
+            float v;
+            int type = 2; // RTPCValue_GameObject
+            var r = AkUnitySoundEngine.GetRTPCValue("gp_turbo_pressure", turbo.gameObject, 0u, out v, ref type);
+            if (r.ToString() != "AK_Success") return;
+            if (Math.Abs(v - _lastGamePressure) > 0.01f && v > 0.01f)
+                _log("Part sounds: game turbo blow-off activity, gp_turbo_pressure = " + F(v));
+            _lastGamePressure = v;
+        }
+
+        static string F(float v) { return v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); }
 
         /// <summary>How much bigger the blow-off is. A stock-turbo sled starts at 1, so its parts go above it.</summary>
         float TurboScale()
@@ -226,6 +260,9 @@ namespace SledTuner
             _ownEmitter.transform.SetParent(_engineGo.transform, false);
             _ownEmitter.AddComponent<AkGameObj>();
             _pressure = 0f;
+            _throttleSeen = false;
+            _engineOnTime = 0f;
+            _blowOffs = 0;
             _ownDriver = true;
             _log("Part sounds: playing blow-off with " + (_fourStroke ? ReleaseFourStroke : ReleaseTwoStroke) + ".");
         }
@@ -241,6 +278,8 @@ namespace SledTuner
                 if (f == null || f.FieldType != typeof(float)) continue;
                 float stock;
                 if (!_turboFieldsStock.TryGetValue(f, out stock)) _turboFieldsStock[f] = stock = (float)f.GetValue(turbo);
+                if (Math.Abs((float)f.GetValue(turbo) - stock * scale) > 0.0001f)
+                    _log("Part sounds: game turbo " + name + " " + F(stock) + " -> " + F(stock * scale) + " (x" + F(scale) + ")");
                 f.SetValue(turbo, stock * scale);
             }
             // If the turbo has its own emitter, make it louder too (not when it shares one with the engine).
@@ -273,7 +312,11 @@ namespace SledTuner
             }
             if (_switchOn)
             {
-                if (_engineGo != null) AkUnitySoundEngine.SetSwitch("sw_IsTurbo", "False", _engineGo);
+                if (_engineGo != null)
+                {
+                    var r = AkUnitySoundEngine.SetSwitch("sw_IsTurbo", "False", _engineGo);
+                    _log("Part sounds: turbo whistle switch back to False: " + r);
+                }
                 _switchOn = false;
             }
         }
@@ -299,9 +342,20 @@ namespace SledTuner
             // Throttle as the engine sound sees it (0..1, or 0..100 on some setups).
             float raw = 0f;
             int type = 2; // RTPCValue_GameObject
-            AkUnitySoundEngine.GetRTPCValue("gp_throttle", _engineGo, 0u, out raw, ref type);
+            var rr = AkUnitySoundEngine.GetRTPCValue("gp_throttle", _engineGo, 0u, out raw, ref type);
             if (raw > 1.5f) _throttleScale = 100f;
             float throttle = Mathf.Clamp01(raw / _throttleScale);
+
+            // Make sure the throttle reading works, since the blow-off depends on it.
+            _engineOnTime += dt;
+            if (!_throttleSeen && throttle >= 0.5f)
+            {
+                _throttleSeen = true;
+                _log("Part sounds: throttle reading works (gp_throttle raw " + F(raw) + ", scale 0-" + F(_throttleScale) + ", rpm " + F(rpm) + ")");
+            }
+            else if (!_throttleSeen && _engineOnTime > 30f && _engineOnTime - dt <= 30f)
+                _log("Part sounds: no throttle reading after 30 s with the engine running (last result " + rr + ", raw " + F(raw) +
+                     "). The blow-off can't trigger without it.");
 
             // Boost builds with throttle and revs, a bit slower for the big turbo, and bleeds off quickly.
             float target = throttle * Mathf.Clamp01((rpm - 2500f) / 4000f);
@@ -312,8 +366,15 @@ namespace SledTuner
             // Snapping off the throttle with boost built up gives the "pssh".
             if (_prevThrottle >= 0.5f && throttle < 0.2f && _pressure > 0.3f && _cooldown <= 0f)
             {
-                AkUnitySoundEngine.SetRTPCValue("gp_turbo_pressure", Mathf.Clamp01(_pressure) * 100f, _ownEmitter);
-                uint id = AkUnitySoundEngine.PostEvent(_fourStroke ? ReleaseFourStroke : ReleaseTwoStroke, _ownEmitter);
+                var pr = AkUnitySoundEngine.SetRTPCValue("gp_turbo_pressure", Mathf.Clamp01(_pressure) * 100f, _ownEmitter);
+                string evt = _fourStroke ? ReleaseFourStroke : ReleaseTwoStroke;
+                uint id = AkUnitySoundEngine.PostEvent(evt, _ownEmitter);
+                _blowOffs++;
+                // Log every blow-off for the first 20, then every 10th, so the log stays readable.
+                if (_blowOffs <= 20 || _blowOffs % 10 == 0)
+                    _log("Part sounds: blow-off #" + _blowOffs + " (" + (_turboLevel >= 2 ? "big turbo" : "turbo") + "): " + evt +
+                         (id != 0 ? " PLAYED (playing id " + id + ")" : " NOT played") +
+                         ", boost " + F(_pressure * 100f) + "% (" + pr + "), rpm " + F(rpm) + ", volume x" + F(TurboScale()));
                 if (id == 0 && !_loggedPost)
                 {
                     _loggedPost = true;
@@ -338,14 +399,27 @@ namespace SledTuner
             SetBusVolumeRaw(go, volume);
         }
 
-        /// <summary>Scales how loud this sound emitter is for every listener (1 = normal).</summary>
-        static void SetBusVolumeRaw(GameObject go, float volume)
+        /// <summary>Scales how loud this sound emitter is for every listener (1 = normal). Logs when the value changes.</summary>
+        void SetBusVolumeRaw(GameObject go, float volume)
         {
-            if (go.GetComponent<AkGameObj>() == null) return; // not a Wwise emitter yet
+            float last;
+            bool log = !_loggedVolume.TryGetValue(go, out last) || Math.Abs(last - volume) > 0.001f;
+            if (go.GetComponent<AkGameObj>() == null)
+            {
+                if (log) { _log("Part sounds: can't set volume on '" + go.name + "', it isn't a Wwise sound emitter."); _loggedVolume[go] = volume; }
+                return;
+            }
             ulong emitter = AkUnitySoundEngine.GetAkGameObjectID(go);
+            var results = new List<string>();
             foreach (var listener in UnityEngine.Object.FindObjectsByType<AkAudioListener>(FindObjectsSortMode.None))
                 if (listener != null)
-                    AkUnitySoundEngine.SetGameObjectOutputBusVolume(emitter, listener.GetAkGameObjectID(), volume);
+                    results.Add(listener.name + " " + AkUnitySoundEngine.SetGameObjectOutputBusVolume(emitter, listener.GetAkGameObjectID(), volume));
+            if (log)
+            {
+                _loggedVolume[go] = volume;
+                _log("Part sounds: volume on '" + go.name + "' set to x" + F(volume) + " -> " +
+                     (results.Count > 0 ? string.Join(", ", results.ToArray()) : "no audio listeners found, so nothing changed"));
+            }
         }
     }
 }
