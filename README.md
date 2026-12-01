@@ -8,11 +8,30 @@ A single-player tuning panel for your sled. Press **F8** in game.
 - The header shows **stock hp → tuned hp**, weight, hp per 100 kg, a power bar, and the parts you've fitted.
 - **Extra power** slider, in horsepower (−50 to +300 hp), added on top of your parts.
 - **Builds** that set every part in one click: Stock, Bolt-ons, Handling, Turbo, Full build.
-- Parts for exhaust, intake, reeds, clutch, tune/turbo, track, skis and shocks. Each button shows what the part does, e.g. `Lightweight Single Pipe (+8 hp, -4 kg)`.
+- Parts in three sections: **Engine** (exhaust, tune/turbo, intake, reeds, clutch), **Handling** (track, skis, shocks) and
+  **Fuel** (fuel tank). Each button shows what the part does, e.g. `Lightweight Single Pipe (+8 hp, -4 kg)`.
 
 **Sliders**: grip, steering, suspension, top speed/RPM and weight. Part bonuses stack on top of these. The **Advanced** section gives any single value its own slider.
 
 **What's changing**: every value the mod edits on the sled, e.g. `EngineController.maxTorque: 450 → 580 x1.29 (+29%)`.
+
+**Timer & gauge**: best and recent times, km/h or mph, and the boost gauge settings.
+
+## While riding
+
+- **F9** switches the sled between **stock** and **your build**, so you can compare back to back. Your build stays saved.
+  A banner at the top of the screen says which one is on.
+- **Performance timer**: stop, then go. It times 0–50 and 0–100 km/h (or 0–30 and 0–60 mph), and records top speed and
+  peak RPM. The result shows at the top of the screen, and the Timer tab keeps the best for Stock and Tuned on each sled.
+- **Boost gauge**: a round psi gauge on sleds with a turbo (stock or fitted). The game already shows speed and RPM.
+  Boost comes from the game's own turbo; the psi number is scaled to the turbo (stock about 9 psi, Big Turbo Kit 14–15).
+  Drag it while the F8 panel is open to move it.
+
+## Fuel
+
+Turbo parts burn more fuel (Upgraded Turbo +15%, Big Turbo Kit +25%, ECU tune +5%); fuel tanks make a tank last longer
+(Extended +25%, Long Range +50%). The mod changes the game's own `fuelUsageMultiplier`. Some game modes don't use fuel;
+the header says so.
 
 Everything saves for each sled in `Sledders\UserData\SledTuner\<sled name>.cfg`.
 
@@ -46,7 +65,8 @@ Track    | Deep Powder Track        | grip=12, kg=2
 ```
 
 Effects: `hp`, `rpm`, `kg`, `grip`, `steer`, `susp`, `speed` (the last four are percent). Sound: `turbo=1` (turbo sounds)
-or `turbo=2` (big turbo sounds), and `loud=` (engine volume in percent, negative for quieter). Delete the file to get the default list back.
+or `turbo=2` (big turbo sounds), and `loud=` (engine volume in percent, negative for quieter). Fuel: `tank=` and `fuel=`
+(percent). A line like `[Engine]` starts a section; categories without one are sorted into Engine, Handling or Fuel by name. Delete the file to get the default list back.
 
 ## How it finds the stats
 

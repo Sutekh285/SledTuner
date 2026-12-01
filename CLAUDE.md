@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.4.2" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.5.0" ...)`) when shipping a change.
 - **Known-good builds:** git tag `v0.3.2` is the last build without part sounds (confirmed working in game). A copy of its
   DLL is in `C:\Sledders Tuner Mod\Builds\SledTuner-0.3.2.dll` on the work PC. To go back: copy that DLL into
   `<Sledders>\Mods`, or `git checkout v0.3.2` and build. Tag each version that's confirmed working in game.
@@ -24,7 +24,24 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - `src/PartsCatalog.cs`: default parts list (written to `UserData/SledTuner/parts.cfg` on first run) and stock-rating guesses.
 - `src/TuneProfile.cs`: per-sled save files.
 - `src/SledAudio.cs`: part sounds (turbo sounds, exhaust volume) through Wwise. Every entry point catches its own errors
-  and turns sounds off for that sled, so audio problems can't break tuning. On/off is saved in `UserData/SledTuner/settings.cfg`.
+  and turns sounds off for that sled, so audio problems can't break tuning. It also reads RPM (`get_Rpm`) and boost.
+- `src/BoostGauge.cs`: the round on-screen boost gauge (dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
+- `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
+- `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY).
+
+## Features added in 0.5.0
+
+- **F9 Stock/Tuned switch** (`_stockMode`): stock mode just runs `RestoreAll()` instead of `ApplyAll()`. Resets to Tuned on a new sled.
+- **Boost** = the game's hidden pressure field on `TurboSoundController` divided by `maxPressure`. The field's name is
+  scrambled, so `SledAudio.FindPressureField` finds it in `UpdateSound`'s IL (`ldarg.0; ldfld X; ldarg.0; ldfld maxPressure; div`).
+  Without a running game turbo script, it falls back to an estimate from throttle (`gp_throttle` RTPC) and RPM. psi is
+  cosmetic: boost x peak psi (stock turbo 9, +Upgraded 11, +Big 15; non-turbo sled with Upgraded 9, Big 14).
+- **Fuel**: `SnowmobileController.fuelUsageMultiplier` (public, not obfuscated) x (1 + fuel%) / (1 + tank%). The game burns
+  `fuel -= input x rate x fuelUsageMultiplier x dt` when `enableFuelConsumption` is on; the HUD tank size is still the stock one.
+- **Parts sections**: `[Engine]`/`[Handling]`/`[Fuel]` lines in parts.cfg; categories are always sorted Engine (Exhaust,
+  Tune / Turbo, Intake, Reeds, Clutch), Handling (Track, Skis, Shocks), Fuel (Fuel Tank). Old parts.cfg files get the Fuel
+  Tank lines appended once, and default turbo/ECU parts get their fuel % by name.
+- Not done yet, saved for the next big update: clutch tuning sliders, saved custom builds, part pictures.
 
 ## Testing workflow
 
@@ -106,4 +123,5 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   If upgrades feel weak or too strong, adjust part hp values in `PartsCatalog.cs` (or the user's `parts.cfg`).
 - **Check the 0.3.2 LevelEssentials fix:** the log should show no "Found ... on LevelEssentials" line.
 - Shock parts may feel bouncy since only springs change; consider lowering their susp % if so.
-- Ideas not started yet: part pictures in the Parts tab, an RPM slider.
+- **0.5.0 is untested in game**: F9 switch, timer, boost gauge (needle moves with throttle? position saved?), fuel parts, parts sections.
+- Ideas not started yet: part pictures, clutch tuning, saved custom builds (planned for the next big update), an RPM slider.

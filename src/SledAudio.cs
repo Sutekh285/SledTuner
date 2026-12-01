@@ -52,8 +52,17 @@ namespace SledTuner
         int _turboLevel;
         float _loudPct;
 
+        // Boost pressure: the game's own value when its turbo script runs, otherwise our estimate.
+        FieldInfo _pressureField, _maxPressureField;
+        float _rpm, _boost;
+
         public string Status = "";
         public bool Broken { get { return _broken; } }
+        public bool StockTurbo { get { return _stockTurbo; } }
+        /// <summary>Engine RPM as the game reports it (0 if unknown).</summary>
+        public float Rpm { get { return _rpm; } }
+        /// <summary>Turbo boost from 0 (none) to 1 (full).</summary>
+        public float Boost { get { return _boost; } }
 
         public SledAudio(Action<string> log) { _log = log; }
 
@@ -75,6 +84,8 @@ namespace SledTuner
             _engineGo = _exhaustGo = null;
             _turboField = null;
             _rpmProp = null;
+            _pressureField = _maxPressureField = null;
+            _rpm = _boost = _pressure = 0f;
             _attached = false;
             _loggedVolume.Clear();
             _lastGamePressure = 0f;
@@ -92,11 +103,12 @@ namespace SledTuner
             catch (Exception ex) { Fail("applying", ex); }
         }
 
+        /// <summary>Every frame: reads RPM and boost, and plays our own blow-off when that's in use.</summary>
         public void Update(float dt)
         {
-            if (!_attached || _broken || !_ownDriver) return;
-            try { DoOwnDriver(dt); }
-            catch (Exception ex) { Fail("playing the blow-off", ex); }
+            if (!_attached || _broken) return;
+            try { DoUpdate(dt); }
+            catch (Exception ex) { Fail("reading boost", ex); }
         }
 
         public void Restore()
@@ -152,6 +164,8 @@ namespace SledTuner
                 if (turboOn != null) _stockTurbo = (bool)turboOn.GetValue(vehicle.Asset);
                 if (engType != null) _engineType = engType.GetValue(vehicle.Asset);
             }
+            if (_gameTurbo != null) FindPressureField(_gameTurbo.GetType());
+
             string eng = _engineType != null ? _engineType.ToString() : "";
             _fourStroke = eng.StartsWith("Ace", StringComparison.OrdinalIgnoreCase) || eng.StartsWith("Ctec4", StringComparison.OrdinalIgnoreCase);
 
@@ -160,7 +174,43 @@ namespace SledTuner
                  ", stock turbo " + (_stockTurbo ? "yes" : "no") + ", game turbo script " + (_gameTurbo != null ? "found" : "not found") +
                  ", engine emitter " + (_engineGo != null ? "'" + _engineGo.name + "'" : "MISSING") +
                  ", exhaust emitter " + (_exhaustGo != null ? "'" + _exhaustGo.name + "'" : "none") +
-                 ", rpm reading " + (_rpmProp != null ? "ok" : "missing"));
+                 ", rpm reading " + (_rpmProp != null ? "ok" : "missing") +
+                 ", boost reading " + (_pressureField != null ? "game value" : "estimate"));
+        }
+
+        /// <summary>
+        /// The game's boost is a hidden field on TurboSoundController. Its name is scrambled, but UpdateSound always
+        /// does "boost / maxPressure", so find the field that's divided by maxPressure in that method's code.
+        /// </summary>
+        void FindPressureField(Type t)
+        {
+            const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            _maxPressureField = t.GetField("maxPressure", all);
+            var update = t.GetMethod("UpdateSound", all);
+            if (_maxPressureField == null || update == null) return;
+            var body = update.GetMethodBody();
+            var il = body != null ? body.GetILAsByteArray() : null;
+            if (il == null) return;
+            // ldarg.0; ldfld <boost>; ldarg.0; ldfld maxPressure; div
+            for (int i = 0; i + 12 < il.Length; i++)
+            {
+                if (il[i] != 0x02 || il[i + 1] != 0x7B || il[i + 6] != 0x02 || il[i + 7] != 0x7B || il[i + 12] != 0x5B) continue;
+                try
+                {
+                    var b = t.Module.ResolveField(BitConverter.ToInt32(il, i + 8));
+                    if (b != _maxPressureField) continue;
+                    var a = t.Module.ResolveField(BitConverter.ToInt32(il, i + 2));
+                    if (a != null && a.FieldType == typeof(float) && a.DeclaringType == t) { _pressureField = a; return; }
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>The game's turbo script that's running right now (stock turbo, or one we hooked up), if any.</summary>
+        Component ActiveGameTurbo()
+        {
+            if (_turboField == null || _base == null) return null;
+            return _turboField.GetValue(_base) as Component;
         }
 
         // ---- applying -------------------------------------------------------------
@@ -331,13 +381,14 @@ namespace SledTuner
             Status = _broken ? Status : "";
         }
 
-        // ---- our own blow-off ------------------------------------------------------
+        // ---- boost, RPM and our own blow-off --------------------------------------------
         [MethodImpl(MethodImplOptions.NoInlining)]
-        void DoOwnDriver(float dt)
+        void DoUpdate(float dt)
         {
-            if (_engineGo == null || _ownEmitter == null || dt <= 0f) return;
-            float rpm = _rpmProp != null ? Convert.ToSingle(_rpmProp.Invoke(_sledCtrl, null)) : 5000f;
-            if (rpm < 100f) { _pressure = 0f; return; } // engine off
+            _rpm = _rpmProp != null && _sledCtrl != null ? Convert.ToSingle(_rpmProp.Invoke(_sledCtrl, null)) : 0f;
+            if (_engineGo == null || dt <= 0f) return;
+            float rpm = _rpmProp != null ? _rpm : 5000f;
+            if (rpm < 100f) { _pressure = 0f; _boost = 0f; return; } // engine off
 
             // Throttle as the engine sound sees it (0..1, or 0..100 on some setups).
             float raw = 0f;
@@ -346,7 +397,7 @@ namespace SledTuner
             if (raw > 1.5f) _throttleScale = 100f;
             float throttle = Mathf.Clamp01(raw / _throttleScale);
 
-            // Make sure the throttle reading works, since the blow-off depends on it.
+            // Make sure the throttle reading works, since our blow-off and boost estimate depend on it.
             _engineOnTime += dt;
             if (!_throttleSeen && throttle >= 0.5f)
             {
@@ -355,13 +406,24 @@ namespace SledTuner
             }
             else if (!_throttleSeen && _engineOnTime > 30f && _engineOnTime - dt <= 30f)
                 _log("Part sounds: no throttle reading after 30 s with the engine running (last result " + rr + ", raw " + F(raw) +
-                     "). The blow-off can't trigger without it.");
+                     "). The mod's own blow-off and boost estimate can't work without it.");
 
             // Boost builds with throttle and revs, a bit slower for the big turbo, and bleeds off quickly.
             float target = throttle * Mathf.Clamp01((rpm - 2500f) / 4000f);
             float rate = target > _pressure ? (_turboLevel >= 2 ? 0.9f : 1.4f) : 0.6f;
             _pressure = Mathf.MoveTowards(_pressure, target, rate * dt);
             _cooldown -= dt;
+
+            // Boost for the gauge: the game's own value when its turbo script is running.
+            var gameTurbo = ActiveGameTurbo();
+            if (gameTurbo != null && _pressureField != null && _maxPressureField != null)
+            {
+                float max = (float)_maxPressureField.GetValue(gameTurbo);
+                _boost = max > 0f ? Mathf.Clamp01((float)_pressureField.GetValue(gameTurbo) / max) : 0f;
+            }
+            else _boost = _pressure;
+
+            if (!_ownDriver || _ownEmitter == null) { _prevThrottle = throttle; return; }
 
             // Snapping off the throttle with boost built up gives the "pssh".
             if (_prevThrottle >= 0.5f && throttle < 0.2f && _pressure > 0.3f && _cooldown <= 0f)

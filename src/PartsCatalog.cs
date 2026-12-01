@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Text;
+using System.Linq;
 
 namespace SledTuner
 {
@@ -14,6 +14,8 @@ namespace SledTuner
         /// <summary>Sound: 1 = turbo sounds, 2 = big turbo sounds. LoudPct = engine volume change in percent.</summary>
         public int Turbo;
         public float LoudPct;
+        /// <summary>Fuel: FuelPct = how much more fuel the engine burns, TankPct = how much bigger the tank is (percent).</summary>
+        public float FuelPct, TankPct;
         public bool IsStock;
 
         /// <summary>"Lightweight Single Pipe (+8 hp, -4 kg)"</summary>
@@ -33,6 +35,8 @@ namespace SledTuner
             if (SteerPct != 0) bits.Add("steer " + Signed(SteerPct) + "%");
             if (SuspPct != 0) bits.Add("susp " + Signed(SuspPct) + "%");
             if (SpeedPct != 0) bits.Add("rpm/speed " + Signed(SpeedPct) + "%");
+            if (TankPct != 0) bits.Add("tank " + Signed(TankPct) + "%");
+            if (FuelPct != 0) bits.Add("fuel use " + Signed(FuelPct) + "%");
             if (Turbo >= 2) bits.Add("big turbo sound");
             else if (Turbo == 1) bits.Add("turbo sound");
             if (LoudPct > 0) bits.Add(Signed(LoudPct) + "% louder");
@@ -49,20 +53,22 @@ namespace SledTuner
     public class PartCategory
     {
         public string Name;
+        /// <summary>Which section of the Parts tab it shows in (Engine, Handling, Fuel...).</summary>
+        public string Section;
         public readonly List<Part> Parts = new List<Part>();
     }
 
     /// <summary>Totals for every part fitted on a sled.</summary>
     public struct PartTotals
     {
-        public float Hp, Rpm, Kg, GripPct, SteerPct, SuspPct, SpeedPct, LoudPct;
+        public float Hp, Rpm, Kg, GripPct, SteerPct, SuspPct, SpeedPct, LoudPct, FuelPct, TankPct;
         public int Turbo;
 
         public void Add(Part p)
         {
             Hp += p.Hp; Rpm += p.Rpm; Kg += p.Kg; GripPct += p.GripPct;
             SteerPct += p.SteerPct; SuspPct += p.SuspPct; SpeedPct += p.SpeedPct;
-            LoudPct += p.LoudPct;
+            LoudPct += p.LoudPct; FuelPct += p.FuelPct; TankPct += p.TankPct;
             if (p.Turbo > Turbo) Turbo = p.Turbo;
         }
     }
@@ -78,11 +84,17 @@ namespace SledTuner
 # Format:   Category | Part name | effects
 # Effects:  hp=  rpm=  kg=  grip=  steer=  susp=  speed=   (grip/steer/susp/speed are percent)
 # Sound:    turbo=1 (turbo sounds) or turbo=2 (big turbo sounds),  loud=  (engine volume, percent; negative = quieter)
-# Every category automatically gets a 'Stock' option first. Categories show in this order.
+# Fuel:     tank=  (bigger tank, percent)   fuel=  (burns more fuel, percent)
+# A line like [Engine] starts a section on the Parts tab. Every category automatically gets a 'Stock' option first.
 
+[Engine]
 Exhaust  | Lightweight Single Pipe    | hp=8, rpm=100, kg=-4, loud=20
 Exhaust  | High-Flow Race Pipe        | hp=10, rpm=150, kg=-3, loud=35
 Exhaust  | Slip-On Silencer           | hp=3, kg=-2, loud=-30
+
+Tune / Turbo | Stage 1 ECU Tune       | hp=12, rpm=200, fuel=5
+Tune / Turbo | Upgraded Turbo         | hp=70, kg=12, turbo=1, fuel=15
+Tune / Turbo | Big Turbo Kit          | hp=85, kg=14, turbo=2, fuel=25
 
 Intake   | Open Air Intake            | hp=3
 Intake   | Ram Air Intake             | hp=4, kg=-1
@@ -94,10 +106,7 @@ Clutch   | Sport Clutch Kit           | rpm=150
 Clutch   | Mountain Clutch Kit        | rpm=200, grip=1
 Clutch   | Race Clutch Kit            | rpm=300
 
-Tune / Turbo | Stage 1 ECU Tune       | hp=12, rpm=200
-Tune / Turbo | Upgraded Turbo         | hp=70, kg=12, turbo=1
-Tune / Turbo | Big Turbo Kit          | hp=85, kg=14, turbo=2
-
+[Handling]
 Track    | Deep Powder Track          | grip=12, kg=2
 Track    | Trail Track                | grip=8, steer=3
 Track    | Studded Ice Track          | grip=15, kg=3
@@ -108,7 +117,34 @@ Skis     | Sharp Carving Skis         | steer=5, grip=2
 Shocks   | Adjustable Sport Shocks    | susp=10
 Shocks   | Long-Travel Shocks         | susp=15
 Shocks   | Race Shocks                | susp=18, kg=-1
+
+[Fuel]
+Fuel Tank | Extended Fuel Tank        | tank=25, kg=5
+Fuel Tank | Long Range Tank           | tank=50, kg=10
 ";
+
+        const string FuelTankBlock =
+@"
+[Fuel]
+Fuel Tank | Extended Fuel Tank        | tank=25, kg=5
+Fuel Tank | Long Range Tank           | tank=50, kg=10
+";
+
+        // Display order. Categories not listed here keep the order they have in parts.cfg, after these.
+        static readonly string[] SectionOrder = { "Engine", "Handling", "Fuel" };
+        static readonly string[] CategoryOrder =
+            { "Exhaust", "Tune / Turbo", "Intake", "Reeds", "Clutch", "Track", "Skis", "Shocks", "Fuel Tank" };
+
+        static string DefaultSection(string category)
+        {
+            switch (category.ToLowerInvariant())
+            {
+                case "exhaust": case "tune / turbo": case "intake": case "reeds": case "clutch": return "Engine";
+                case "track": case "skis": case "shocks": return "Handling";
+                case "fuel tank": return "Fuel";
+                default: return "Other";
+            }
+        }
 
         public static List<PartCategory> LoadOrCreate(string dir, Action<string> warn)
         {
@@ -116,7 +152,14 @@ Shocks   | Race Shocks                | susp=18, kg=-1
             try
             {
                 if (!File.Exists(path)) File.WriteAllText(path, DefaultFile);
-                return Parse(File.ReadAllLines(path), warn);
+                var cats = Parse(File.ReadAllLines(path), warn);
+                // parts.cfg files from before 0.5.0 have no fuel tanks; add them once.
+                if (!cats.Any(c => c.Name.Equals("Fuel Tank", StringComparison.OrdinalIgnoreCase)))
+                {
+                    File.AppendAllText(path, FuelTankBlock);
+                    cats = Parse(File.ReadAllLines(path), warn);
+                }
+                return cats;
             }
             catch (Exception ex)
             {
@@ -129,11 +172,18 @@ Shocks   | Race Shocks                | susp=18, kg=-1
         {
             var cats = new List<PartCategory>();
             var byName = new Dictionary<string, PartCategory>(StringComparer.OrdinalIgnoreCase);
+            string section = null;
 
             for (int i = 0; i < lines.Length; i++)
             {
                 string line = lines[i].Trim();
                 if (line.Length == 0 || line.StartsWith("#")) continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    section = line.Substring(1, line.Length - 2).Trim();
+                    if (section.Length == 0) section = null;
+                    continue;
+                }
 
                 var cols = line.Split('|');
                 if (cols.Length < 2) { warn("parts.cfg line " + (i + 1) + " ignored (needs Category | Name)"); continue; }
@@ -142,14 +192,14 @@ Shocks   | Race Shocks                | susp=18, kg=-1
                 PartCategory cat;
                 if (!byName.TryGetValue(catName, out cat))
                 {
-                    cat = new PartCategory { Name = catName };
+                    cat = new PartCategory { Name = catName, Section = section ?? DefaultSection(catName) };
                     cat.Parts.Add(new Part { Name = "Stock", IsStock = true });
                     byName[catName] = cat;
                     cats.Add(cat);
                 }
 
                 var part = new Part { Name = cols[1].Trim() };
-                bool soundSet = false;
+                var set = new HashSet<string>();
                 if (cols.Length >= 3)
                 {
                     foreach (var eff in cols[2].Split(','))
@@ -158,7 +208,9 @@ Shocks   | Race Shocks                | susp=18, kg=-1
                         if (kv.Length != 2) continue;
                         float v;
                         if (!float.TryParse(kv[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
-                        switch (kv[0].Trim().ToLowerInvariant())
+                        string key = kv[0].Trim().ToLowerInvariant();
+                        set.Add(key);
+                        switch (key)
                         {
                             case "hp": part.Hp = v; break;
                             case "rpm": part.Rpm = v; break;
@@ -167,28 +219,55 @@ Shocks   | Race Shocks                | susp=18, kg=-1
                             case "steer": part.SteerPct = v; break;
                             case "susp": part.SuspPct = v; break;
                             case "speed": part.SpeedPct = v; break;
-                            case "turbo": part.Turbo = Math.Max(0, Math.Min(2, (int)Math.Round(v))); soundSet = true; break;
-                            case "loud": part.LoudPct = v; soundSet = true; break;
+                            case "turbo": part.Turbo = Math.Max(0, Math.Min(2, (int)Math.Round(v))); break;
+                            case "loud": part.LoudPct = v; break;
+                            case "fuel": part.FuelPct = v; break;
+                            case "tank": part.TankPct = v; break;
                             default: warn("parts.cfg line " + (i + 1) + ": unknown effect '" + kv[0].Trim() + "'"); break;
                         }
                     }
                 }
-                // parts.cfg files written before 0.4.0 have no sound settings; give the default parts theirs.
-                if (!soundSet) DefaultSound(part);
+                // Older parts.cfg files lack the newer settings; give the default parts theirs.
+                DefaultExtras(part, set);
                 cat.Parts.Add(part);
             }
-            return cats;
+
+            // Engine parts together, then handling, then fuel; within a section, the usual order.
+            return cats
+                .Select((c, idx) => new { c, idx })
+                .OrderBy(x => Rank(SectionOrder, x.c.Section))
+                .ThenBy(x => Rank(CategoryOrder, x.c.Name))
+                .ThenBy(x => x.idx)
+                .Select(x => x.c)
+                .ToList();
         }
 
-        static void DefaultSound(Part p)
+        static int Rank(string[] order, string name)
         {
+            for (int i = 0; i < order.Length; i++)
+                if (string.Equals(order[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+            return order.Length;
+        }
+
+        static void DefaultExtras(Part p, HashSet<string> set)
+        {
+            bool sound = set.Contains("turbo") || set.Contains("loud");
             switch (p.Name.ToLowerInvariant())
             {
-                case "upgraded turbo": p.Turbo = 1; break;
-                case "big turbo kit": p.Turbo = 2; break;
-                case "lightweight single pipe": p.LoudPct = 20f; break;
-                case "high-flow race pipe": p.LoudPct = 35f; break;
-                case "slip-on silencer": p.LoudPct = -30f; break;
+                case "upgraded turbo":
+                    if (!sound) p.Turbo = 1;
+                    if (!set.Contains("fuel")) p.FuelPct = 15f;
+                    break;
+                case "big turbo kit":
+                    if (!sound) p.Turbo = 2;
+                    if (!set.Contains("fuel")) p.FuelPct = 25f;
+                    break;
+                case "stage 1 ecu tune":
+                    if (!set.Contains("fuel")) p.FuelPct = 5f;
+                    break;
+                case "lightweight single pipe": if (!sound) p.LoudPct = 20f; break;
+                case "high-flow race pipe": if (!sound) p.LoudPct = 35f; break;
+                case "slip-on silencer": if (!sound) p.LoudPct = -30f; break;
             }
         }
 
