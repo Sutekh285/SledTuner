@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>SledTuner</AssemblyName>
+    <RootNamespace>SledTuner</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+    <!-- Change this if Sledders is installed somewhere else, or build with:
+         dotnet build -c Release -p:GamePath="D:\Games\Sledders" -->
+    <GamePath Condition="'$(GamePath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Sledders</GamePath>
+    <DataFolder Condition="'$(DataFolder)' == ''">Sledders_Data</DataFolder>
+    <ManagedPath>$(GamePath)\$(DataFolder)\Managed</ManagedPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- MelonLoader 0.6+ layout -->
+    <Reference Include="MelonLoader" Condition="Exists('$(GamePath)\MelonLoader\net35\MelonLoader.dll')">
+      <HintPath>$(GamePath)\MelonLoader\net35\MelonLoader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Older MelonLoader layout -->
+    <Reference Include="MelonLoader" Condition="!Exists('$(GamePath)\MelonLoader\net35\MelonLoader.dll') And Exists('$(GamePath)\MelonLoader\MelonLoader.dll')">
+      <HintPath>$(GamePath)\MelonLoader\MelonLoader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="UnityEngine" Condition="Exists('$(ManagedPath)\UnityEngine.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule" Condition="Exists('$(ManagedPath)\UnityEngine.CoreModule.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule" Condition="Exists('$(ManagedPath)\UnityEngine.IMGUIModule.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule" Condition="Exists('$(ManagedPath)\UnityEngine.PhysicsModule.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule" Condition="Exists('$(ManagedPath)\UnityEngine.TextRenderingModule.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- After building, copy the mod straight into the game's Mods folder if it exists. -->
+  <Target Name="CopyToMods" AfterTargets="Build" Condition="Exists('$(GamePath)\Mods')">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePath)\Mods" />
+    <Message Importance="high" Text="Copied SledTuner.dll to $(GamePath)\Mods" />
+  </Target>
+
+</Project>

@@ -1,0 +1,73 @@
+# Sled Tuner (MelonLoader mod for Sledders)
+
+A single-player tuning panel for your sled. Press **F8** in game.
+
+## Tabs
+
+**Parts**
+- The header shows **stock hp → tuned hp**, weight, hp per 100 kg, a power bar, and the parts you've fitted.
+- **Extra power** slider, in horsepower (−50 to +300 hp), added on top of your parts.
+- **Builds** that set every part in one click: Stock, Bolt-ons, Handling, Turbo, Full build.
+- Parts for exhaust, intake, reeds, clutch, tune/turbo, track, skis and shocks. Each button shows what the part does, e.g. `Lightweight Single Pipe (+8 hp, -4 kg)`.
+
+**Sliders**: grip, steering, suspension, top speed/RPM and weight. Part bonuses stack on top of these. The **Advanced** section gives any single value its own slider.
+
+**What's changing**: every value the mod edits on the sled, e.g. `EngineController.maxTorque: 450 → 580 x1.29 (+29%)`.
+
+Everything saves for each sled in `Sledders\UserData\SledTuner\<sled name>.cfg`.
+
+## How horsepower works
+
+The game doesn't store horsepower. Each sled gets a **stock rating** (guessed from its name, e.g. 850 → 165 hp, and adjustable with the −5/+5 buttons in the header). The mod then scales the game's power values by `tuned hp ÷ stock hp`. Adding 50 hp to a 165 hp sled raises the game's power values by about 30%.
+
+RPM works the same way: each sled has a stock RPM rating (e.g. 850 → 8150 rpm, adjustable with −50/+50). The header shows **stock rpm → tuned rpm (+gain)** from your parts and the Top speed / RPM slider, and the game's RPM and top-speed values are scaled by `tuned rpm ÷ stock rpm`.
+
+If the mod can't find matching values in the game, the header says so: horsepower or RPM turns grey with **"not found in game"**, and a red line lists any missing handling categories (grip, steering, suspension). Upgrades for those won't change the sled until the matching is fixed. When everything is found, the warnings don't appear.
+
+## Editing parts
+
+`Sledders\UserData\SledTuner\parts.cfg` is created the first time you run the mod. Add parts or change numbers there, then restart the game. One part per line:
+
+```
+Exhaust  | Lightweight Single Pipe  | hp=8, kg=-4
+Track    | Deep Powder Track        | grip=12, kg=2
+```
+
+Effects: `hp`, `rpm`, `kg`, `grip`, `steer`, `susp`, `speed` (the last four are percent). Delete the file to get the default list back.
+
+## How it finds the stats
+
+The mod doesn't know Sledders' code ahead of time. It finds your sled (the physics object nearest the camera, preferring names like "sled" or "snowmobile"). Then it reads the saved settings on the sled's scripts and groups them by name: `torque` and `power` go under Power, `grip` and `traction` under Grip, and so on. If it picks the wrong object, use **Prev / Next / Rescan**. If it misses values, press **Dump fields** and send over the file from `UserData\SledTuner`.
+
+## Setup (once the game is installed)
+
+1. Install **MelonLoader** into Sledders (MelonLoader installer → pick `Sledders.exe`). Run the game once, then close it.
+2. Install the **.NET SDK 8** (or newer) from https://dotnet.microsoft.com/download.
+3. Build (from this folder):
+
+   ```powershell
+   dotnet build -c Release
+   ```
+
+   If the game isn't in the default Steam folder, add `-p:GamePath="D:\path\to\Sledders"`.
+   The build copies `SledTuner.dll` into `Sledders\Mods` automatically.
+4. Start the game, get on a sled, and press **F8**.
+
+## Working from two PCs
+
+The source lives in a private GitHub repo. On a new PC:
+
+1. Install Git, the .NET 8 SDK, Sledders, and MelonLoader (run the game once afterwards).
+2. Clone the repo: `git clone https://github.com/<your-account>/SledTuner.git`
+3. Build as above (add `-p:GamePath=...` if Sledders is on another drive).
+
+Before starting work on either PC, run `git pull` to get the latest changes. When you're done, commit and `git push`.
+Your per-sled saves and `parts.cfg` live in each PC's `Sledders\UserData\SledTuner` folder and are **not** synced.
+`CLAUDE.md` has the detailed notes on how the mod works and what we learned about Sledders.
+
+## Known limits
+
+- Written for **Mono** Unity games. If Sledders' folder has `GameAssembly.dll` and no `Sledders_Data\Managed\Assembly-CSharp.dll`, it's an IL2CPP build and the scanner needs changing.
+- If the game's data folder isn't called `Sledders_Data`, build with `-p:DataFolder="Whatever_Data"`.
+- Parts have no pictures yet (text buttons only).
+- Single-player only. Don't use it in online lobbies.
