@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.4.1", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.4.2", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner

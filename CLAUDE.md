@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.4.1" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.4.2" ...)`) when shipping a change.
 - **Known-good builds:** git tag `v0.3.2` is the last build without part sounds (confirmed working in game). A copy of its
   DLL is in `C:\Sledders Tuner Mod\Builds\SledTuner-0.3.2.dll` on the work PC. To go back: copy that DLL into
   `<Sledders>\Mods`, or `git checkout v0.3.2` and build. Tag each version that's confirmed working in game.
@@ -89,11 +89,18 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 
 ## Open items
 
-- **Part sounds (0.4.0) are untested in game.** Check: turbo parts on a non-turbo sled (blow-off when letting off the
-  throttle; whistle only on ETEC/Patriot engines), Big vs Upgraded Turbo difference, exhaust louder/quieter, the "Part
-  sounds" toggle on the Sliders tab, and `Latest.log` lines starting "Part sounds:". Things not known yet: the range of
-  `gp_turbo_pressure` (the mod sends 0–100) and whether switching `sw_IsTurbo` mid-ride changes the playing engine sound
-  (it may need the engine restarted). If it misbehaves, the known-good build is tag `v0.3.2`.
+- **Part sounds: log test passed on the work PC (no audio there), not yet heard.** Tested 2026-12-01 with 0.4.1 on
+  HCR 858 154 (Kitty858, no stock turbo) and PRO RMK 165 (Patriot850, stock turbo):
+  - Every sled tested has the game's `TurboSoundController` (on a `TurboSounds` child), so on non-turbo sleds the mod
+    hooks up the game's own turbo script; the mod's own blow-off fallback hasn't been needed yet.
+  - The game's blow-off ran (`gp_turbo_pressure` peaks at 1.0 stock, 1.25 / 1.5 / 1.6 with the turbo parts), the
+    `sw_IsTurbo` switch, and every volume change (turbo, engine, exhaust emitters, listener "Camera") returned AK_Success.
+  - Stock `pressureReleaseVolume` is 1, so `gp_turbo_pressure` is probably 0–1 and values above 1 may be clamped;
+    the louder big-turbo blow-off then comes from the volume on the `TurboSounds` emitter.
+  - Still to check **by ear at home**: the blow-off on a non-turbo sled, Big vs Upgraded difference, exhaust loudness,
+    and the whistle on a non-turbo Patriot/ETEC sled (the Kitty858 engine has no whistle in the game's sound files).
+  - 0.4.1 couldn't read RPM (the game strips property info); 0.4.2 reads it via `get_Rpm`. Only the fallback blow-off uses it.
+  - If it misbehaves, the known-good build is tag `v0.3.2`.
 
 - **Power feel is untested.** The owner will compare Stock vs Full build back to back with a controller at home.
   If upgrades feel weak or too strong, adjust part hp values in `PartsCatalog.cs` (or the user's `parts.cfg`).

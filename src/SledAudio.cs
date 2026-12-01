@@ -30,7 +30,7 @@ namespace SledTuner
         Component _base, _sledCtrl, _engineSound, _gameTurbo;
         GameObject _engineGo, _exhaustGo;
         FieldInfo _turboField;
-        PropertyInfo _rpmProp;
+        MethodInfo _rpmProp; // get_Rpm (the game strips property info, so look up the getter method)
         object _engineType;
         bool _stockTurbo, _fourStroke, _broken, _attached;
 
@@ -142,7 +142,7 @@ namespace SledTuner
                 foreach (var f in _base.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
                     if (f.FieldType.Name == "TurboSoundController") { _turboField = f; break; }
             if (_sledCtrl != null)
-                _rpmProp = _sledCtrl.GetType().GetProperty("Rpm", BindingFlags.Instance | BindingFlags.Public);
+                _rpmProp = _sledCtrl.GetType().GetMethod("get_Rpm", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
 
             if (vehicle != null && vehicle.Asset != null)
             {
@@ -336,7 +336,7 @@ namespace SledTuner
         void DoOwnDriver(float dt)
         {
             if (_engineGo == null || _ownEmitter == null || dt <= 0f) return;
-            float rpm = _rpmProp != null ? Convert.ToSingle(_rpmProp.GetValue(_sledCtrl, null)) : 5000f;
+            float rpm = _rpmProp != null ? Convert.ToSingle(_rpmProp.Invoke(_sledCtrl, null)) : 5000f;
             if (rpm < 100f) { _pressure = 0f; return; } // engine off
 
             // Throttle as the engine sound sees it (0..1, or 0..100 on some setups).
