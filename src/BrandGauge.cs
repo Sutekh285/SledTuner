@@ -8,54 +8,68 @@ using UnityEngine;
 namespace SledTuner
 {
     /// <summary>
-    /// A boost gauge that looks like the sled's own HUD. The game builds each brand's speedometer (Ski-Doo, Lynx,
-    /// Polaris, Arctic Cat, ...) from a prefab and keeps its RPM gauge in HudController.rpmMeter (a Meter2). This
-    /// copies that RPM gauge into the same HUD and drives the copy with boost: Meter2.SetValue moves the fill or
-    /// needle, and the mod writes the psi number itself. If anything is missing it reports Broken and the mod
-    /// falls back to its own drawn gauge.
+    /// A boost gauge styled after the sled's own HUD. The game builds each brand's speedometer (Ski-Doo, Lynx,
+    /// Polaris, Arctic Cat, ...) from a prefab and keeps its RPM gauge in HudController.rpmMeter (a Meter2). The mod
+    /// doesn't copy that gauge (copies were laggy and their numbers hard to read); it reads its look once (fill colour,
+    /// arc direction and length, segments, needle, text colour) and draws its own simple gauge in that style, sized
+    /// and placed relative to the game's RPM gauge. If anything is missing it reports Broken and the mod falls back
+    /// to its plain round gauge.
     /// </summary>
     public class BrandGauge
     {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        const int WindowId = 0x51ED9;
+
+        enum Shape { Arc, Bar, Needle }
 
         readonly Action<string> _msg, _warn;
 
         // Game types and members, found once.
         Type _hudType, _meterType;
-        FieldInfo _rpmField, _vehicleField, _mMax, _mHigh, _mDelta, _mRound, _mLabel, _mRetro, _mNeedle;
-        MethodInfo _setValue, _setUnit;
+        FieldInfo _rpmField, _vehicleField;
         bool _resolved;
 
         // Live objects.
         UnityEngine.Object _hud;
-        Component _src;          // the game's RPM gauge (Meter2)
-        GameObject _clone;
-        Component _cloneMeter;   // Meter2 on the copy
-        Component _label;        // TextMeshProUGUI on the copy
-        PropertyInfo _labelText;
+        Component _src; // the game's RPM gauge (Meter2)
         Canvas _canvas;
-        float _nextFind, _srcMax, _srcHigh, _lastMax = -1f, _shown;
-        string _lastText;
+        float _nextFind, _shown;
+
+        // The look, read from the game's gauge.
+        Shape _shape = Shape.Arc;
+        float _a0 = -135f, _a1 = 135f; // arc start and end, degrees clockwise from straight up
+        int _steps;                    // segments (0 = smooth)
+        float _radius = 0.42f;         // arc radius as a fraction of the gauge size
+        bool _barVertical;
+        Color _fill = Color.white, _track = new Color(1f, 1f, 1f, 0.18f), _text = Color.white;
+
+        // Placement, in screen pixels.
+        Rect _srcScreen, _screenRect; // GUI coordinates (y down)
+        bool _visible;
+
+        Texture2D _px;
+        GUIStyle _num, _unit;
+        int _numSize = -1;
 
         public bool Broken { get; private set; }
-        /// <summary>True while the game's HUD has an RPM gauge to copy (otherwise the mod draws its own gauge).</summary>
-        public bool UsingHud { get { return !Broken && _src != null && _src; } }
         public bool Showing { get; private set; }
+        /// <summary>True while the game's HUD has an RPM gauge to follow (otherwise the mod draws its plain gauge).</summary>
+        public bool UsingHud { get { return !Broken && _src != null && _src; } }
         public string Brand { get; private set; } = "";
+        public string StyleName { get { return _shape == Shape.Needle ? "needle" : _shape == Shape.Bar ? "bar" : _steps > 0 ? "segmented arc" : "arc"; } }
 
         /// <summary>Size relative to the game's RPM gauge (1 = same size).</summary>
         public float Scale = 0.75f;
-        /// <summary>Screen-pixel offset from the game's RPM gauge (y up). NaN = default spot.</summary>
+        /// <summary>Screen-pixel offset of the centre from the game's RPM gauge centre (y up). NaN = default spot.</summary>
         public float OffX = float.NaN, OffY = float.NaN;
         public bool Moved;
 
-        Rect _screenRect; // where the copy is on screen, in GUI coordinates (y down)
-        const int WindowId = 0x51ED9;
+        float _psi, _max = 15f;
 
         public BrandGauge(Action<string> msg, Action<string> warn) { _msg = msg; _warn = warn; }
 
-        /// <summary>Call every frame from OnUpdate. Returns true when the HUD-style gauge is on screen.</summary>
+        /// <summary>Call every frame from OnUpdate: follows the game's RPM gauge. Returns true when this gauge shows.</summary>
         public bool Update(bool show, float psi, float dialMax)
         {
             if (Broken) return false;
@@ -65,10 +79,10 @@ namespace SledTuner
 
         bool DoUpdate(bool show, float psi, float dialMax)
         {
-            if (!show) { Hide(); return false; }
-            if (!Resolve()) return false;
+            _psi = Mathf.Max(0f, psi);
+            _max = dialMax > 0f ? dialMax : 15f;
+            if (!show || !Resolve()) return false;
 
-            // Find the HUD (it can be rebuilt between levels) and its current RPM gauge.
             if (_hud == null || !_hud)
             {
                 if (Time.unscaledTime < _nextFind) return false;
@@ -79,25 +93,23 @@ namespace SledTuner
                 if (_hud == null) return false;
             }
             var src = _rpmField.GetValue(_hud) as Component;
-            if (src == null || !src) { Hide(); return false; }
-            if (src != _src || _clone == null || !_clone) Build(src);
-            if (_clone == null) return false;
+            if (src == null || !src) { _src = null; return false; }
+            if (src != _src) ReadStyle(src);
 
-            // Follow the game's gauge: hidden when it is (menus, fuel-only HUD, photo mode, ...).
-            bool visible = _src.gameObject.activeInHierarchy;
-            if (_clone.activeSelf != visible) _clone.SetActive(visible);
-            if (!visible) return false;
+            // Hidden whenever the game hides its gauge (menus, fuel-only HUD, photo mode, ...).
+            _visible = _src.gameObject.activeInHierarchy;
+            if (!_visible) return false;
 
-            Place();
-
-            if (Mathf.Abs(dialMax - _lastMax) > 0.01f) SetRange(dialMax);
-            _shown = Mathf.Lerp(_shown, Mathf.Max(0f, psi), 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
-            _setValue.Invoke(_cloneMeter, new object[] { _shown });
-            if (_label != null && _labelText != null)
+            var cam = _canvas == null || _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+            _srcScreen = ScreenRect((RectTransform)_src.transform, cam);
+            if (float.IsNaN(OffX) || float.IsNaN(OffY))
             {
-                string t = _shown.ToString("0.0", Inv);
-                if (t != _lastText) { _labelText.SetValue(_label, t, null); _lastText = t; }
+                // Default: just above the game's RPM gauge (screen y points up).
+                OffX = 0f;
+                OffY = _srcScreen.height * (0.5f + Scale * 0.5f) + 8f;
             }
+            float w = _srcScreen.width * Scale, h = _srcScreen.height * Scale;
+            _screenRect = new Rect(_srcScreen.center.x + OffX - w / 2f, _srcScreen.center.y - OffY - h / 2f, w, h);
             return true;
         }
 
@@ -107,92 +119,156 @@ namespace SledTuner
             var asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Assembly-CSharp");
             _hudType = asm?.GetType("HudController");
             _meterType = asm?.GetType("Meter2");
-            if (_hudType == null || _meterType == null) { Fail("HudController or Meter2 not found in the game", null); return false; }
-            _rpmField = _hudType.GetField("rpmMeter", All);
-            _vehicleField = _hudType.GetFields(All).FirstOrDefault(f => f.FieldType.Name == "VehicleScriptableObject");
-            _mMax = _meterType.GetField("maxValue", All);
-            _mHigh = _meterType.GetField("highValue", All);
-            _mDelta = _meterType.GetField("labelUpdateDeltaTime", All);
-            _mRound = _meterType.GetField("roundToHundred", All);
-            _mLabel = _meterType.GetField("label", All);
-            _mRetro = _meterType.GetField("retroSpeedMeter", All);
-            _mNeedle = _meterType.GetField("needle", All);
-            _setValue = _meterType.GetMethod("SetValue", All, null, new[] { typeof(float) }, null);
-            _setUnit = _meterType.GetMethod("SetUnit", All, null, new[] { typeof(string) }, null);
-            if (_rpmField == null || _setValue == null || _mMax == null || _mHigh == null)
-            {
-                Fail("the game's RPM gauge fields were not found", null);
-                return false;
-            }
+            _rpmField = _hudType?.GetField("rpmMeter", All);
+            _vehicleField = _hudType?.GetFields(All).FirstOrDefault(f => f.FieldType.Name == "VehicleScriptableObject");
+            if (_rpmField == null || _meterType == null) { Fail("the game's HUD or RPM gauge was not found", null); return false; }
             _resolved = true;
             return true;
         }
 
-        void Build(Component src)
+        // ---- reading the game's look -----------------------------------------------------------------------
+
+        void ReadStyle(Component src)
         {
-            Destroy();
             _src = src;
+            _canvas = src.GetComponentInParent<Canvas>();
             Brand = ReadBrand();
 
-            _clone = UnityEngine.Object.Instantiate(src.gameObject, src.transform.parent);
-            _clone.name = "SledTuner Boost";
-            _cloneMeter = _clone.GetComponent(_meterType);
-            _canvas = src.GetComponentInParent<Canvas>();
+            var fillImg = (Get(src, "fill") ?? Get(src, "gaugeFill")) as Component;
+            bool needle = Get(src, "retroSpeedMeter") != null || Get(src, "needle") != null;
+            float zero = GetF(src, "zeroFill", 0f), full = GetF(src, "maxFill", 1f);
+            _steps = (int)(Get(src, "fillSteps") ?? 0);
+            if (_steps > 40) _steps = 0;
 
-            _srcMax = (float)_mMax.GetValue(src);
-            _srcHigh = (float)_mHigh.GetValue(src);
-            // The mod writes the number itself (one decimal); stop the gauge rounding or overwriting it.
-            _mDelta?.SetValue(_cloneMeter, 1e9f);
-            _mRound?.SetValue(_cloneMeter, false);
-            _label = _mLabel?.GetValue(_cloneMeter) as Component;
-            _labelText = _label?.GetType().GetProperty("text", BindingFlags.Instance | BindingFlags.Public);
-            _setUnit?.Invoke(_cloneMeter, new object[] { "psi" });
-
-            // Any other text that says RPM becomes BOOST psi (the number label is handled above).
-            var texts = new StringBuilder();
-            foreach (var c in _clone.GetComponentsInChildren<Component>(true))
+            // Fill colour: the image tint times the sprite's own colour (the art is often white and tinted, or coloured).
+            _fill = Color.white;
+            string method = "none";
+            if (fillImg != null)
             {
-                if (c == null || !IsText(c.GetType()) || c == _label) continue;
-                var p = c.GetType().GetProperty("text", BindingFlags.Instance | BindingFlags.Public);
-                string s = p?.GetValue(c, null) as string;
-                texts.Append(" [" + c.name + ": '" + s + "']");
-                if (s != null && s.IndexOf("rpm", StringComparison.OrdinalIgnoreCase) >= 0) p.SetValue(c, "BOOST psi", null);
+                _fill = ImageColor(fillImg);
+                method = Prop(fillImg, "fillMethod")?.ToString() ?? "?";
+            }
+            if (Lum(_fill) < 0.12f) _fill = Color.white;
+            _fill.a = 1f;
+
+            // Track: the gauge's other images (its background art), else a dim version of the fill.
+            Color bg = Color.clear; float n = 0f;
+            foreach (var c in src.GetComponentsInChildren<Component>(true))
+            {
+                if (c == null || c == fillImg || c.GetType().Name != "Image") continue;
+                var col = ImageColor(c);
+                if (col.a < 0.05f) continue;
+                bg += col; n++;
+            }
+            _track = n > 0f ? bg / n : _fill;
+            if (Mathf.Abs(Lum(_track) - Lum(_fill)) < 0.15f || n == 0f) _track = Color.Lerp(_fill, Color.black, 0.65f);
+            _track.a = 0.55f;
+
+            // Text colour from the gauge's number.
+            var label = Get(src, "label") as Component;
+            var tc = label != null ? Prop(label, "color") : null;
+            _text = tc is Color ? (Color)tc : Color.white;
+            if (_text.a < 0.3f) _text.a = 1f;
+
+            // Shape and arc from the fill image's settings.
+            _shape = needle && fillImg == null ? Shape.Needle : Shape.Arc;
+            _a0 = -135f; _a1 = 135f; _radius = 0.42f;
+            if (fillImg != null && method == "Radial360")
+            {
+                int origin = Convert.ToInt32(Prop(fillImg, "fillOrigin") ?? 0);
+                bool cw = (bool)(Prop(fillImg, "fillClockwise") ?? true);
+                float baseA = origin == 0 ? 180f : origin == 1 ? 90f : origin == 2 ? 0f : 270f; // bottom, right, top, left
+                float dir = cw ? 1f : -1f;
+                _a0 = baseA + dir * zero * 360f;
+                _a1 = baseA + dir * full * 360f;
+                if (Mathf.Abs(_a1 - _a0) < 30f) { _a0 = -135f; _a1 = 135f; }
+                var fr = ((RectTransform)fillImg.transform).rect;
+                var sr = ((RectTransform)src.transform).rect;
+                if (sr.width > 1f && sr.height > 1f)
+                    _radius = Mathf.Clamp(Mathf.Min(fr.width / sr.width, fr.height / sr.height) * 0.5f * 0.88f, 0.28f, 0.47f);
+            }
+            else if (fillImg != null && (method == "Horizontal" || method == "Vertical"))
+            {
+                _shape = Shape.Bar;
+                _barVertical = method == "Vertical";
             }
 
-            _lastMax = -1f;
-            _lastText = null;
-            _shown = 0f;
-            _screenRect = default(Rect);
-
-            var rt = (RectTransform)src.transform;
-            _msg("Boost gauge: copied the game's RPM gauge '" + src.name + "' (brand " + (Brand == "" ? "default" : Brand) +
-                     ", max " + _srcMax.ToString("0", Inv) + ", high " + _srcHigh.ToString("0", Inv) +
-                     ", needle " + (_mRetro?.GetValue(src) != null || _mNeedle?.GetValue(src) != null ? "yes" : "no") +
-                     ", number label " + (_label != null ? "yes" : "no") +
-                     ", canvas " + (_canvas != null ? _canvas.renderMode.ToString() : "none") +
-                     ", size " + rt.rect.width.ToString("0", Inv) + "x" + rt.rect.height.ToString("0", Inv) + ")");
-            _msg("Boost gauge: parts " + Describe(_clone.transform, 0));
-            if (texts.Length > 0) _msg("Boost gauge: texts" + texts);
+            _numSize = -1;
+            _msg("Boost gauge: following the game's RPM gauge '" + src.name + "' (brand " + (Brand == "" ? "default" : Brand) +
+                 ", style " + StyleName + ", fill " + method + " " + Hex(_fill) + ", track " + Hex(_track) + ", text " + Hex(_text) +
+                 ", arc " + _a0.ToString("0", Inv) + " to " + _a1.ToString("0", Inv) + ", steps " + _steps +
+                 ", canvas " + (_canvas != null ? _canvas.renderMode.ToString() : "none") + ")");
         }
 
-        static bool IsText(Type t)
+        static object Get(object o, string field)
         {
-            for (; t != null; t = t.BaseType) if (t.Name == "TMP_Text" || t.Name == "Text") return true;
-            return false;
+            try { return o.GetType().GetField(field, All)?.GetValue(o); } catch { return null; }
         }
 
-        static string Describe(Transform t, int depth)
+        static float GetF(object o, string field, float def)
         {
-            var comps = t.GetComponents<Component>().Where(c => c != null && !(c is Transform)).Select(c => c.GetType().Name);
-            var sb = new StringBuilder(t.name + "(" + string.Join(",", comps.ToArray()) + ")");
-            if (depth < 3 && t.childCount > 0)
+            var v = Get(o, field);
+            return v is float ? (float)v : def;
+        }
+
+        static object Prop(object o, string name)
+        {
+            try { return o.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)?.GetValue(o, null); } catch { return null; }
+        }
+
+        static Color ImageColor(Component img)
+        {
+            var tint = Prop(img, "color");
+            Color c = tint is Color ? (Color)tint : Color.white;
+            var sprite = Prop(img, "sprite") as Sprite;
+            if (sprite != null)
             {
-                sb.Append("{");
-                for (int i = 0; i < t.childCount; i++) sb.Append((i > 0 ? " " : "") + Describe(t.GetChild(i), depth + 1));
-                sb.Append("}");
+                var sc = SpriteColor(sprite);
+                if (sc.HasValue) c *= sc.Value;
             }
-            return sb.ToString();
+            return c;
         }
+
+        /// <summary>Average colour of a sprite's visible pixels (game textures aren't readable, so copy via the GPU).</summary>
+        static Color? SpriteColor(Sprite s)
+        {
+            RenderTexture rt = null, prev = RenderTexture.active;
+            Texture2D tmp = null;
+            try
+            {
+                var tex = s.texture;
+                if (tex == null) return null;
+                var r = s.textureRect;
+                int w = Mathf.Max(1, (int)r.width), h = Mathf.Max(1, (int)r.height);
+                rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                Graphics.Blit(tex, rt);
+                RenderTexture.active = rt;
+                tmp = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                tmp.ReadPixels(new Rect(r.x, r.y, w, h), 0, 0);
+                tmp.Apply();
+                var px = tmp.GetPixels32();
+                double cr = 0, cg = 0, cb = 0, ca = 0;
+                int stepPx = Math.Max(1, px.Length / 20000);
+                for (int i = 0; i < px.Length; i += stepPx)
+                {
+                    float a = px[i].a / 255f;
+                    if (a < 0.5f) continue;
+                    cr += px[i].r * a; cg += px[i].g * a; cb += px[i].b * a; ca += a;
+                }
+                if (ca <= 0) return null;
+                return new Color((float)(cr / ca / 255.0), (float)(cg / ca / 255.0), (float)(cb / ca / 255.0), 1f);
+            }
+            catch { return null; }
+            finally
+            {
+                RenderTexture.active = prev;
+                if (rt != null) RenderTexture.ReleaseTemporary(rt);
+                if (tmp != null) UnityEngine.Object.Destroy(tmp);
+            }
+        }
+
+        static float Lum(Color c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
+        static string Hex(Color c) { return "#" + ColorUtility.ToHtmlStringRGB(c); }
 
         string ReadBrand()
         {
@@ -204,50 +280,6 @@ namespace SledTuner
                 return string.IsNullOrEmpty(name) ? ((style as UnityEngine.Object)?.name ?? "") : name;
             }
             catch { return ""; }
-        }
-
-        /// <summary>Points the copy's scale at the boost range, keeping the game's red-zone proportion.</summary>
-        void SetRange(float dialMax)
-        {
-            _lastMax = dialMax;
-            _mMax.SetValue(_cloneMeter, dialMax);
-            float high = _srcMax > 0f ? dialMax * Mathf.Clamp01(_srcHigh / _srcMax) : dialMax;
-            _mHigh.SetValue(_cloneMeter, high > 0f ? high : dialMax);
-            foreach (var f in new[] { _mRetro, _mNeedle })
-            {
-                var needle = f?.GetValue(_cloneMeter);
-                needle?.GetType().GetField("maxValue", All)?.SetValue(needle, dialMax);
-            }
-        }
-
-        Camera Cam { get { return _canvas == null || _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera; } }
-
-        void Place()
-        {
-            var srcRt = (RectTransform)_src.transform;
-            var rt = (RectTransform)_clone.transform;
-            rt.localScale = srcRt.localScale * Scale;
-            rt.localRotation = srcRt.localRotation;
-
-            var cam = Cam;
-            Rect srcScreen = ScreenRect(srcRt, cam);
-            if (float.IsNaN(OffX) || float.IsNaN(OffY))
-            {
-                // Default: just above the game's RPM gauge.
-                OffX = 0f;
-                OffY = srcScreen.height * (0.5f + Scale * 0.5f) + 8f;
-            }
-            Vector2 srcCenter = RectTransformUtility.WorldToScreenPoint(cam, srcRt.TransformPoint(srcRt.rect.center));
-            Vector2 want = srcCenter + new Vector2(OffX, OffY);
-            var parent = rt.parent as RectTransform;
-            Vector3 world;
-            if (parent != null && RectTransformUtility.ScreenPointToWorldPointInRectangle(parent, want, cam, out world))
-            {
-                // Move so the copy's centre (not its pivot) lands on the wanted point.
-                Vector3 centerNow = rt.TransformPoint(rt.rect.center);
-                rt.position += world - centerNow;
-            }
-            _screenRect = ScreenRect(rt, cam);
         }
 
         static Rect ScreenRect(RectTransform rt, Camera cam)
@@ -264,42 +296,154 @@ namespace SledTuner
             return new Rect(x0, Screen.height - y1, x1 - x0, y1 - y0); // GUI coordinates (y down)
         }
 
-        /// <summary>Call from OnGUI while the F8 panel is open: lets the player drag the gauge.</summary>
-        public void DrawDragHandle()
+        // ---- drawing (OnGUI) ------------------------------------------------------------------------------
+
+        /// <summary>Call from OnGUI. Draws the gauge; with canMove (F8 panel open) it can be dragged.</summary>
+        public void Draw(bool canMove)
         {
-            if (!Showing || _screenRect.width < 4f) return;
-            var r = _screenRect;
-            var moved = GUI.Window(WindowId, r, id => GUI.DragWindow(), "", GUIStyle.none);
-            float dx = moved.x - r.x, dy = moved.y - r.y;
-            if (dx != 0f || dy != 0f)
+            if (!Showing || !_visible || _screenRect.width < 8f) return;
+            try
             {
-                OffX += dx; OffY -= dy; // screen y points up
-                _screenRect.x += dx; _screenRect.y += dy;
-                Moved = true;
+                if (Event.current.type == EventType.Repaint)
+                {
+                    // Light smoothing only, so the needle keeps up with the turbo.
+                    _shown = Mathf.Lerp(_shown, _psi, 1f - Mathf.Exp(-25f * Time.unscaledDeltaTime));
+                    Face(_screenRect);
+                }
+                if (canMove)
+                {
+                    var r = _screenRect;
+                    var moved = GUI.Window(WindowId, r, id => GUI.DragWindow(), "", GUIStyle.none);
+                    float dx = moved.x - r.x, dy = moved.y - r.y;
+                    if (dx != 0f || dy != 0f)
+                    {
+                        OffX += dx; OffY -= dy; // screen y points up
+                        _screenRect.x += dx; _screenRect.y += dy;
+                        Moved = true;
+                    }
+                }
             }
+            catch (Exception ex) { Fail("draw", ex); }
+        }
+
+        void Face(Rect r)
+        {
+            Ensure(r);
+            float frac = Mathf.Clamp01(_shown / _max);
+            float size = Mathf.Min(r.width, r.height);
+            float cx = r.center.x, cy = r.center.y;
+            var saved = GUI.color;
+
+            if (_shape == Shape.Bar)
+            {
+                float bw = _barVertical ? size * 0.16f : r.width * 0.86f, bh = _barVertical ? r.height * 0.8f : size * 0.14f;
+                var bar = new Rect(cx - bw / 2f, _barVertical ? cy - bh / 2f : r.yMax - bh - size * 0.08f, bw, bh);
+                Box(bar, _track);
+                if (_barVertical) Box(new Rect(bar.x, bar.yMax - bh * frac, bw, bh * frac), _fill);
+                else Box(new Rect(bar.x, bar.y, bw * frac, bh), _fill);
+                Number(_barVertical ? new Rect(r.x, r.y, r.width, r.height) : new Rect(r.x, r.y, r.width, r.height - bh - size * 0.1f), size);
+                GUI.color = saved;
+                return;
+            }
+
+            float rad = size * _radius, thick = Mathf.Max(3f, size * (_shape == Shape.Needle ? 0.025f : 0.09f));
+            int segs = _steps > 0 ? _steps : 60;
+            float gap = _steps > 0 ? 0.22f : 0f; // fraction of each segment left empty
+            float span = _a1 - _a0;
+            for (int i = 0; i < segs; i++)
+            {
+                float f0 = (float)i / segs, f1 = (float)(i + 1) / segs;
+                bool on = _shape != Shape.Needle && (_steps > 0 ? f1 <= frac + 0.0001f : f0 < frac);
+                float e1 = _steps > 0 ? f1 - gap / segs : (on ? Mathf.Min(f1, frac) : f1);
+                Segment(cx, cy, rad, thick, _a0 + span * f0, _a0 + span * e1, on ? _fill : _track);
+            }
+
+            if (_shape == Shape.Needle)
+            {
+                // Ticks every 5 psi and a needle.
+                for (float v = 0f; v <= _max + 0.01f; v += 5f)
+                    Segment(cx, cy, rad - thick * 2f, thick * 4f, _a0 + span * (v / _max) - 0.8f, _a0 + span * (v / _max) + 0.8f, _text);
+                var m = GUI.matrix;
+                GUIUtility.RotateAroundPivot(_a0 + span * frac, new Vector2(cx, cy));
+                GUI.color = _fill;
+                float len = rad * 0.95f, nw = Mathf.Max(2f, size * 0.025f);
+                GUI.DrawTexture(new Rect(cx - nw / 2f, cy - len, nw, len), _px);
+                GUI.matrix = m;
+                float hub = size * 0.07f;
+                GUI.color = _text;
+                GUI.DrawTexture(new Rect(cx - hub / 2f, cy - hub / 2f, hub, hub), _px);
+                // Number below the hub so the needle doesn't cover it.
+                Number(new Rect(r.x, cy + size * 0.08f, r.width, size * 0.38f), size * 0.8f);
+            }
+            else
+            {
+                Number(new Rect(r.x, cy - size * 0.2f, r.width, size * 0.4f), size);
+            }
+            GUI.color = saved;
+        }
+
+        void Segment(float cx, float cy, float rad, float thick, float a0, float a1, Color col)
+        {
+            float len = Mathf.Abs(a1 - a0) * Mathf.Deg2Rad * rad + 0.8f;
+            if (len < 0.5f) return;
+            var m = GUI.matrix;
+            GUIUtility.RotateAroundPivot((a0 + a1) / 2f, new Vector2(cx, cy));
+            GUI.color = col;
+            GUI.DrawTexture(new Rect(cx - len / 2f, cy - rad - thick / 2f, len, thick), _px);
+            GUI.matrix = m;
+        }
+
+        void Box(Rect r, Color c)
+        {
+            GUI.color = c;
+            GUI.DrawTexture(r, _px);
+        }
+
+        /// <summary>The psi number, centred, with "BOOST psi" under it.</summary>
+        void Number(Rect area, float size)
+        {
+            GUI.color = Color.white;
+            float numH = _num.fontSize * 1.25f, unitH = _unit.fontSize * 1.4f;
+            float top = area.center.y - (numH + unitH) / 2f;
+            Shadowed(new Rect(area.x, top, area.width, numH), _shown.ToString("0.0", Inv), _num, _text);
+            Shadowed(new Rect(area.x, top + numH, area.width, unitH), "BOOST psi", _unit, _fill);
+        }
+
+        static void Shadowed(Rect r, string s, GUIStyle st, Color c)
+        {
+            // A dark outline keeps the number readable over snow.
+            var keep = st.normal.textColor;
+            st.normal.textColor = new Color(0f, 0f, 0f, 0.75f);
+            GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), s, st);
+            st.normal.textColor = c;
+            GUI.Label(r, s, st);
+            st.normal.textColor = keep;
+        }
+
+        void Ensure(Rect r)
+        {
+            if (_px == null)
+            {
+                _px = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+                _px.SetPixel(0, 0, Color.white);
+                _px.Apply();
+            }
+            int size = Mathf.RoundToInt(Mathf.Min(r.width, r.height));
+            if (_num != null && size == _numSize) return;
+            _numSize = size;
+            float k = _shape == Shape.Needle ? 0.17f : 0.24f;
+            _num = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = Mathf.Clamp(Mathf.RoundToInt(size * k), 10, 64), clipping = TextClipping.Overflow, wordWrap = false };
+            _unit = new GUIStyle(_num) { fontStyle = FontStyle.Normal, fontSize = Mathf.Clamp(Mathf.RoundToInt(size * 0.085f), 9, 22) };
         }
 
         public void ResetPosition() { OffX = OffY = float.NaN; }
-
-        void Hide()
-        {
-            Showing = false;
-            if (_clone != null && _clone && _clone.activeSelf) _clone.SetActive(false);
-        }
-
-        void Destroy()
-        {
-            if (_clone != null && _clone) UnityEngine.Object.Destroy(_clone);
-            _clone = null; _cloneMeter = null; _label = null; _labelText = null; _src = null;
-        }
 
         void Fail(string where, Exception ex)
         {
             Broken = true;
             Showing = false;
-            _warn("Boost gauge: can't use the sled's own HUD style (" + where + (ex != null ? ": " + ex.Message : "") +
-                         "). Using the mod's own gauge instead.");
-            try { Destroy(); } catch { }
+            _warn("Boost gauge: can't use the sled's HUD style (" + where + (ex != null ? ": " + ex.Message : "") +
+                  "). Using the mod's own gauge instead.");
         }
     }
 }

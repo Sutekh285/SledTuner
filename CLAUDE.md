@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.0" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.1" ...)`) when shipping a change.
 - **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
   `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
   - `v0.3.2`: last build without part sounds.
@@ -33,10 +33,14 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   `HudController.DOLDCNGAILF` instantiates the prefab under `speedMeterRoot` and takes its `Meter2` components in order:
   speed, rpm, fuel (`rpmMeter` is the second). `Meter2.SetValue(float)` sets `fill`/`gaugeFill` `fillAmount` (zeroFill to
   highFill up to `highValue`, highFill to maxFill up to `maxValue`, snapped to `fillSteps`), turns a `RetroSpeedMeter`
-  needle (`maxValue`, min/maxAngle), and writes the label as a whole number every `labelUpdateDeltaTime`. The mod
-  copies the RPM gauge object next to it, sets maxValue/highValue to the boost range, sets labelUpdateDeltaTime to 1e9
-  and writes "9.4" into the label itself. It follows the RPM gauge's active state and logs the copied parts and texts.
-  Falls back to `BoostGauge` (IMGUI) when there's no HUD or anything fails.
+  needle (`maxValue`, min/maxAngle), and writes the label as a whole number every `labelUpdateDeltaTime`.
+  0.6.0 copied the RPM gauge object and drove the copy; the owner found it laggy and the numbers badly placed, and
+  asked for "fairly similar" instead of exact. Since 0.6.1 the mod reads the RPM gauge's look once per gauge (fill
+  Image tint x sprite average colour via a GPU readback, other Images for the track, label colour, Radial360
+  fillOrigin/fillClockwise + zeroFill/maxFill for the arc, fillSteps for segments, needle, Horizontal/Vertical = bar)
+  and draws its own IMGUI gauge (arc from rotated quads, centred psi number with shadow) sized and placed relative
+  to the RPM gauge's screen rect. It logs "Boost gauge: following the game's RPM gauge ..." with the style and colours.
+  Falls back to `BoostGauge` when there's no HUD or anything fails.
 - `src/BoostGauge.cs`: the mod's own round boost gauge (fallback; dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
 - `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
 - `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY,
@@ -119,10 +123,10 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 
 ## Open items
 
-- **0.6.0 HUD-style boost gauge is untested in game.** Check the log lines "Boost gauge: copied the game's RPM gauge",
-  "parts" and "texts" on a few brands: is the copy placed well (default just above the game's RPM gauge), do the
-  number and unit read right, and does any brand print RPM numbers in its art (e.g. Retro's dial face) that would
-  look wrong for psi? Fallback is the mod's own gauge (untick "Match the sled's HUD").
+- **0.6.1 HUD-styled boost gauge is untested in game** (owner approved the mockups; size and placement from 0.6.0
+  were confirmed "perfect"). Check per brand that the colours read from the RPM gauge look right (log line
+  "Boost gauge: following the game's RPM gauge ..."); if a brand comes out wrong, adjust `ReadStyle` in BrandGauge.cs.
+  Fallback is the mod's own gauge (untick "Match the sled's HUD").
 
 - **Part sounds: log test passed on the work PC (no audio there), not yet heard.** Tested 2026-12-01 with 0.4.1 on
   HCR 858 154 (Kitty858, no stock turbo) and PRO RMK 165 (Patriot850, stock turbo):

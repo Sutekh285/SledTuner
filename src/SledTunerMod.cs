@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.0", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.1", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -498,7 +498,7 @@ namespace SledTuner
             {
                 if (_gaugeHud && _brand.UsingHud)
                 {
-                    if (_open) _brand.DrawDragHandle();
+                    _brand.Draw(_open);
                 }
                 else
                 {
@@ -1035,8 +1035,8 @@ namespace SledTuner
             if (Mathf.Abs(scale - _gaugeScale) > 0.001f) { _gaugeScale = Mathf.Round(scale * 20f) / 20f; _settingsSaveAt = Time.unscaledTime + 1f; }
             if (_gaugeHud)
                 GUILayout.Label("<color=#AAAAAA>" + (_brand.UsingHud
-                    ? "Style: the sled's own HUD" + (_brand.Brand != "" ? " (" + _brand.Brand + ")" : "") + "."
-                    : _brand.Broken ? "Style: the mod's own gauge (the sled's HUD gauge couldn't be copied; see the log)."
+                    ? "Style: matches the sled's HUD" + (_brand.Brand != "" ? " (" + _brand.Brand + ", " + _brand.StyleName + ")" : " (" + _brand.StyleName + ")") + "."
+                    : _brand.Broken ? "Style: the mod's own gauge (the sled's HUD couldn't be read; see the log)."
                     : "Style: the mod's own gauge until the game's HUD shows.") + "</color>", _small);
             int level = _stockMode ? 0 : Totals().Turbo;
             GUILayout.Label("<color=#AAAAAA>" + (PeakPsi(level) > 0f
