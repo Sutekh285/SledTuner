@@ -43,18 +43,18 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Many private fields and some types are **obfuscated** (names like `EMEAKLJFBBN`) and may change in game updates.
   Don't hard-code obfuscated names.
 - **`VehicleScriptableObject`** (referenced by an obfuscated private field on `SnowmobileController`) holds per-sled
-  stats: `displayName`, `horsePower` (182 on the sleds we tested), `maxRpm` (7900â€“8250), `powerFactor`, `weight`,
+  stats: `displayName`, `horsePower` (182 on the sleds we tested), `maxRpm` (7900–8250), `powerFactor`, `weight`,
   `lugHeight`, `coefficientOfFriction`, and `SnowmobileStats snowmobileStats` (power/climbing/agility, used for UI).
   The mod **reads** it but does **not** modify it (the game copies values from it at spawn, so editing it risks double-boosting).
 - **Rev limiter:** a private runtime float on `SnowmobileControllerBase` that equals `maxRpm` at spawn
   (currently `EMEAKLJFBBN`). `StatScanner.FindMirrors` finds it **by value**, not by name. Raising it lets RPM go
-  past stock. Confirmed working: 8250 â†’ 8850 with +600 rpm of parts.
-- **Power:** `MeshInterpretter.power` (â‰ˆ113kâ€“142k) is the drive force and is what the mod scales.
+  past stock. Confirmed working: 8250 → 8850 with +600 rpm of parts.
+- **Power:** `MeshInterpretter.power` (≈113k–142k) is the drive force and is what the mod scales.
   The game multiplies it by `powerEfficiency`, so **`efficiency` is excluded** (scaling both double-counted power).
 - **Top speed / RPM category:** the rev limiter, `drivetrainMaxSpeed1/2` (speed caps), and `clutchRpmMin/Max`.
 - **Grip:** `grip` (x6 presets), `coefficientOfFriction`, `lugHeight`. **`frictionForce` and `snowFrictionFactor` are
   drag, not traction**, and are excluded by name.
-- **Steering:** `SnowmobileControllerBase.skisMaxAngle` (45Â° stock). Rider `*LeanDistance` fields are excluded.
+- **Steering:** `SnowmobileControllerBase.skisMaxAngle` (45° stock). Rider `*LeanDistance` fields are excluded.
 - **Suspension:** `springFactor`, `rearSpringFactor`. No separate damping value was found on these sleds, so shock parts
   only stiffen springs.
 - **Excluded on purpose:** sound/gauge (`rpmSensitivity`, `rpmSmoothingSpeed`...), rider animation (`*HandDamp`,
@@ -92,7 +92,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - **Part sounds (0.4.0) are untested in game.** Check: turbo parts on a non-turbo sled (blow-off when letting off the
   throttle; whistle only on ETEC/Patriot engines), Big vs Upgraded Turbo difference, exhaust louder/quieter, the "Part
   sounds" toggle on the Sliders tab, and `Latest.log` lines starting "Part sounds:". Things not known yet: the range of
-  `gp_turbo_pressure` (the mod sends 0â€“100) and whether switching `sw_IsTurbo` mid-ride changes the playing engine sound
+  `gp_turbo_pressure` (the mod sends 0–100) and whether switching `sw_IsTurbo` mid-ride changes the playing engine sound
   (it may need the engine restarted). If it misbehaves, the known-good build is tag `v0.3.2`.
 
 - **Power feel is untested.** The owner will compare Stock vs Full build back to back with a controller at home.
