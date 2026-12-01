@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.1", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.2", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -63,7 +63,7 @@ namespace SledTuner
         // Fuel: the sled's own fuelUsageMultiplier, scaled by fuel parts.
         Component _fuelCtrl;
         FieldInfo _fuelUsage, _fuelEnabled;
-        float _fuelStock = 1f, _fuelWritten = float.NaN; // _fuelWritten: what we last set, to spot the game changing it
+        float _fuelStock = 1f, _fuelWritten = float.NaN, _fuelLogged = float.NaN; // _fuelWritten: what we last set, to spot the game changing it
 
         // ---- styles (created lazily inside OnGUI) -----------------------------
         bool _stylesReady;
@@ -415,6 +415,7 @@ namespace SledTuner
                 _fuelEnabled = mb.GetType().GetField("enableFuelConsumption", all);
                 if (_fuelEnabled != null && _fuelEnabled.FieldType != typeof(bool)) _fuelEnabled = null;
                 _fuelStock = (float)f.GetValue(mb);
+                _fuelLogged = _fuelStock; // log again only when parts change it
                 _fuelWritten = _fuelStock; // as found = stock (FindFuel runs after RestoreAll, so nothing of ours is on it)
                 break;
             }
@@ -446,6 +447,14 @@ namespace SledTuner
                 }
                 _fuelWritten = _fuelStock * mult;
                 _fuelUsage.SetValue(_fuelCtrl, _fuelWritten);
+                if (Math.Abs(_fuelWritten - _fuelLogged) > 1e-4f)
+                {
+                    _fuelLogged = _fuelWritten;
+                    LoggerInstance.Msg("Fuel: fuelUsageMultiplier set to " + _fuelWritten.ToString("0.###", Inv) + " (stock " +
+                                       _fuelStock.ToString("0.###", Inv) + " x" + mult.ToString("0.###", Inv) +
+                                       (mult > 1.001f ? ", burns faster" : mult < 0.999f ? ", a tank lasts longer" : ", same as stock") +
+                                       (FuelUseOn() ? "" : "; fuel use is off in this mode") + ")");
+                }
             }
             catch (Exception ex) { LoggerInstance.Warning("Could not set fuel use: " + ex.Message); _fuelUsage = null; }
         }

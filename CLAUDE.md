@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.1" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.2" ...)`) when shipping a change.
 - **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
   `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
   - `v0.3.2`: last build without part sounds.
@@ -145,6 +145,10 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   If upgrades feel weak or too strong, adjust part hp values in `PartsCatalog.cs` (or the user's `parts.cfg`).
 - **Check the 0.3.2 LevelEssentials fix:** the log should show no "Found ... on LevelEssentials" line.
 - Shock parts may feel bouncy since only springs change; consider lowering their susp % if so.
+- **Fuel fix confirmed (0.6.0 build, 2026-12-01):** in a fuel-on mode the log read "fuelUsageMultiplier stock 1, fuel use
+  on" on SKS 700 and PRO RMK 165, with no "game set fuelUsageMultiplier" lines, so the mod and game agreed. 0.6.2 also
+  logs the value it sets ("Fuel: fuelUsageMultiplier set to ..."). Same log: on PRO RMK 165's first spawn 'ExhaustEmitter'
+  had no AkGameObj yet (volume failed), but it worked after F9; 0.6.2 retries failed volumes twice a second for 15 s.
 - **0.5.0 features work in game** (owner tested). Fuel use was off in the mode tested (`fuelUsageMultiplier` was 0;
   the game's `FuelManager.RefreshFuelUsage` sets it and `enableFuelConsumption` when fuel settings change). 0.5.1 adopts
   the game's new value as stock whenever it changes; **still to check in a mode with fuel on**: the log should say

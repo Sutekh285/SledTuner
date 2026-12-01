@@ -47,6 +47,10 @@ namespace SledTuner
 
         // Last volume logged per emitter, so the once-a-second re-apply doesn't spam the log.
         readonly Dictionary<GameObject, float> _loggedVolume = new Dictionary<GameObject, float>();
+        // Volumes that couldn't be set yet: a sled's sound emitter can still be starting up when it spawns.
+        readonly Dictionary<GameObject, float> _pendingVolume = new Dictionary<GameObject, float>();
+        float _retryAt;
+        int _retries;
 
         // Current request
         int _turboLevel;
@@ -88,6 +92,7 @@ namespace SledTuner
             _rpm = _boost = _pressure = 0f;
             _attached = false;
             _loggedVolume.Clear();
+            _pendingVolume.Clear();
             _lastGamePressure = 0f;
             if (_ownEmitter != null) UnityEngine.Object.Destroy(_ownEmitter);
             _ownEmitter = null;
@@ -386,6 +391,7 @@ namespace SledTuner
         void DoUpdate(float dt)
         {
             _rpm = _rpmProp != null && _sledCtrl != null ? Convert.ToSingle(_rpmProp.Invoke(_sledCtrl, null)) : 0f;
+            RetryVolumes();
             if (_engineGo == null || dt <= 0f) return;
             float rpm = _rpmProp != null ? _rpm : 5000f;
             if (rpm < 100f) { _pressure = 0f; _boost = 0f; return; } // engine off
@@ -461,6 +467,29 @@ namespace SledTuner
             SetBusVolumeRaw(go, volume);
         }
 
+        /// <summary>Tries the volumes that failed again, twice a second for 15 s.</summary>
+        void RetryVolumes()
+        {
+            if (_pendingVolume.Count == 0 || Time.unscaledTime < _retryAt) return;
+            _retryAt = Time.unscaledTime + 0.5f;
+            _retries++;
+            foreach (var kv in new List<KeyValuePair<GameObject, float>>(_pendingVolume))
+            {
+                var go = kv.Key;
+                if (go == null) { _pendingVolume.Remove(go); continue; }
+                if (go.GetComponent<AkGameObj>() != null)
+                {
+                    _loggedVolume.Remove(go); // so the result is logged
+                    SetBusVolumeRaw(go, kv.Value);
+                }
+                else if (_retries >= 30)
+                {
+                    _pendingVolume.Remove(go);
+                    _log("Part sounds: gave up on the volume for '" + go.name + "', it never became a Wwise sound emitter.");
+                }
+            }
+        }
+
         /// <summary>Scales how loud this sound emitter is for every listener (1 = normal). Logs when the value changes.</summary>
         void SetBusVolumeRaw(GameObject go, float volume)
         {
@@ -468,9 +497,16 @@ namespace SledTuner
             bool log = !_loggedVolume.TryGetValue(go, out last) || Math.Abs(last - volume) > 0.001f;
             if (go.GetComponent<AkGameObj>() == null)
             {
-                if (log) { _log("Part sounds: can't set volume on '" + go.name + "', it isn't a Wwise sound emitter."); _loggedVolume[go] = volume; }
+                if (log)
+                {
+                    _log("Part sounds: can't set volume on '" + go.name + "' yet, it isn't a Wwise sound emitter. Trying again for 15 s.");
+                    _loggedVolume[go] = volume;
+                }
+                if (!_pendingVolume.ContainsKey(go)) _retries = 0;
+                _pendingVolume[go] = volume;
                 return;
             }
+            _pendingVolume.Remove(go);
             ulong emitter = AkUnitySoundEngine.GetAkGameObjectID(go);
             var results = new List<string>();
             foreach (var listener in UnityEngine.Object.FindObjectsByType<AkAudioListener>(FindObjectsSortMode.None))
