@@ -99,6 +99,16 @@ The source lives in a private GitHub repo. On a new PC:
 
 Before starting work on either PC, run `git pull` to get the latest changes. When you're done, commit and `git push`.
 Your per-sled saves and `parts.cfg` live in each PC's `Sledders\UserData\SledTuner` folder and are **not** synced.
+
+**Claude conversation history** is kept in `claude-history` so nothing is lost between PCs:
+
+- Before you commit and push, save the latest conversation into the repo:
+  `powershell -ExecutionPolicy Bypass -File claude-history\save.ps1`
+- After `git pull` on the other PC, put it where Claude finds it, then pick it up with `claude --resume` in the
+  project folder: `powershell -ExecutionPolicy Bypass -File claude-history\restore.ps1`
+
+Both scripts assume Claude is opened in the folder that holds this repo (e.g. `C:\Sledders Tuner Mod`). If it's somewhere
+else, add `-ProjectPath "D:\path\to\that folder"`. `restore.ps1` never overwrites a newer conversation on that PC.
 `CLAUDE.md` has the detailed notes on how the mod works and what we learned about Sledders.
 
 ## Known limits

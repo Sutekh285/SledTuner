@@ -123,7 +123,8 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 
 ## Next test: home PC (has audio), build 0.6.3
 
-Set up first: close the game, `git pull`, `dotnet build -c Release` (copies the DLL to Mods). The startup line in
+Set up first: close the game, `git pull`, `dotnet build -c Release` (copies the DLL to Mods). The full conversation from
+the work PC is in `claude-history/` (`restore.ps1` puts it where `claude --resume` finds it; see README). The startup line in
 `Sledders\MelonLoader\Latest.log` should read "Sled Tuner v0.6.3". When the owner says they've tested, read that log
 and check each item below. All the log lines start with `[Sled_Tuner]`.
 
