@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.5.0", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.5.1", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -61,8 +61,7 @@ namespace SledTuner
         // Fuel: the sled's own fuelUsageMultiplier, scaled by fuel parts.
         Component _fuelCtrl;
         FieldInfo _fuelUsage, _fuelEnabled;
-        float _fuelStock = 1f;
-        readonly Dictionary<int, float> _fuelStockById = new Dictionary<int, float>();
+        float _fuelStock = 1f, _fuelWritten = float.NaN; // _fuelWritten: what we last set, to spot the game changing it
 
         // ---- styles (created lazily inside OnGUI) -----------------------------
         bool _stylesReady;
@@ -410,10 +409,8 @@ namespace SledTuner
                 _fuelUsage = f;
                 _fuelEnabled = mb.GetType().GetField("enableFuelConsumption", all);
                 if (_fuelEnabled != null && _fuelEnabled.FieldType != typeof(bool)) _fuelEnabled = null;
-                float stock;
-                if (!_fuelStockById.TryGetValue(mb.GetInstanceID(), out stock))
-                    _fuelStockById[mb.GetInstanceID()] = stock = (float)f.GetValue(mb);
-                _fuelStock = stock;
+                _fuelStock = (float)f.GetValue(mb);
+                _fuelWritten = _fuelStock; // as found = stock (FindFuel runs after RestoreAll, so nothing of ours is on it)
                 break;
             }
             LoggerInstance.Msg(_fuelUsage != null
@@ -430,7 +427,21 @@ namespace SledTuner
         void SetFuel(float mult)
         {
             if (_fuelCtrl == null || _fuelUsage == null) return;
-            try { _fuelUsage.SetValue(_fuelCtrl, _fuelStock * mult); }
+            try
+            {
+                // The game's FuelManager sets this value itself when fuel settings or the game mode change
+                // (it's 0 while fuel is off). If it's no longer what we last wrote, the game's new value is the stock one.
+                float cur = (float)_fuelUsage.GetValue(_fuelCtrl);
+                if (Math.Abs(cur - _fuelWritten) > 1e-6f)
+                {
+                    if (Math.Abs(cur - _fuelStock) > 1e-6f)
+                        LoggerInstance.Msg("Fuel: game set fuelUsageMultiplier to " + cur.ToString("0.###", Inv) + " (was " +
+                                           _fuelStock.ToString("0.###", Inv) + "), using that as stock.");
+                    _fuelStock = cur;
+                }
+                _fuelWritten = _fuelStock * mult;
+                _fuelUsage.SetValue(_fuelCtrl, _fuelWritten);
+            }
             catch (Exception ex) { LoggerInstance.Warning("Could not set fuel use: " + ex.Message); _fuelUsage = null; }
         }
 

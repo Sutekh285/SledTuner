@@ -11,10 +11,12 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.5.0" ...)`) when shipping a change.
-- **Known-good builds:** git tag `v0.3.2` is the last build without part sounds (confirmed working in game). A copy of its
-  DLL is in `C:\Sledders Tuner Mod\Builds\SledTuner-0.3.2.dll` on the work PC. To go back: copy that DLL into
-  `<Sledders>\Mods`, or `git checkout v0.3.2` and build. Tag each version that's confirmed working in game.
+- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.5.1" ...)`) when shipping a change.
+- **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
+  `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
+  - `v0.3.2`: last build without part sounds.
+  - `v0.5.0`: F9 switch, timer, boost gauge, fuel parts and part sections confirmed working by the owner (2026-12-01).
+    Known issue, fixed in 0.5.1: in game modes with fuel use on, it could reset `fuelUsageMultiplier` to 0.
 
 ## Files
 
@@ -123,5 +125,8 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   If upgrades feel weak or too strong, adjust part hp values in `PartsCatalog.cs` (or the user's `parts.cfg`).
 - **Check the 0.3.2 LevelEssentials fix:** the log should show no "Found ... on LevelEssentials" line.
 - Shock parts may feel bouncy since only springs change; consider lowering their susp % if so.
-- **0.5.0 is untested in game**: F9 switch, timer, boost gauge (needle moves with throttle? position saved?), fuel parts, parts sections.
+- **0.5.0 features work in game** (owner tested). Fuel use was off in the mode tested (`fuelUsageMultiplier` was 0;
+  the game's `FuelManager.RefreshFuelUsage` sets it and `enableFuelConsumption` when fuel settings change). 0.5.1 adopts
+  the game's new value as stock whenever it changes; **still to check in a mode with fuel on**: the log should say
+  "Fuel: game set fuelUsageMultiplier to ...", and fuel tanks should make fuel last longer.
 - Ideas not started yet: part pictures, clutch tuning, saved custom builds (planned for the next big update), an RPM slider.
