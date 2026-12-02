@@ -17,6 +17,8 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   - `v0.3.2`: last build without part sounds.
   - `v0.5.0`: F9 switch, timer, boost gauge, fuel parts and part sections confirmed working by the owner (2026-12-01).
     Known issue, fixed in 0.5.1: in game modes with fuel use on, it could reset `fuelUsageMultiplier` to 0.
+  - `v0.7.2`: new panel look (yellow title strip, stat cards, uniform part grid), clutch tuning, LED boost gauge;
+    confirmed looking good by the owner (2026-12-02).
 
 ## Files
 
