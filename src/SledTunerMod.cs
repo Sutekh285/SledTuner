@@ -15,7 +15,7 @@ namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "0.7.0";
+        public const string Version = "0.7.1";
 
         enum Tab { Parts, Tuning, Timer, Settings }
 
@@ -74,6 +74,7 @@ namespace SledTuner
         GUIStyle _window, _rich, _small, _big, _header, _button, _onButton, _tabButton, _stockButton, _section, _banner;
         GUIStyle _strip, _stripTitle, _stripText, _badge, _badgeStock, _body, _card, _cardLabel, _cardBig, _tabOn, _tabOff, _footer;
         Texture2D _divider, _sectionLine;
+        GUIStyle _partButton, _partButtonOn;
         const float StripHeight = 34f;
         Texture2D _barBg, _barFill;
 
@@ -163,7 +164,7 @@ namespace SledTuner
             DrawOverlays();
             if (!_open) return;
 
-            _win.width = Mathf.Min(620f, Screen.width - 20f);
+            _win.width = Mathf.Min(680f, Screen.width - 20f);
             _win = GUILayout.Window(WindowId, _win, DrawWindow, "", _window);
         }
 
@@ -966,13 +967,23 @@ namespace SledTuner
                 float w = (inner - (per - 1) * 4f) / per;
                 for (int i = 0; i < n; i += per)
                 {
+                    // Every button in a row gets the height of the tallest label, so no text is cut off.
+                    int end = Math.Min(i + per, n);
+                    var labels = new string[end - i];
+                    float rowH = 40f;
+                    for (int j = i; j < end; j++)
+                    {
+                        var part = cat.Parts[j];
+                        var fx = part.Effects();
+                        labels[j - i] = part.IsStock ? "Stock" : part.Name + (fx.Count > 0 ? "\n<size=11>" + string.Join(", ", fx.ToArray()) + "</size>" : "");
+                        rowH = Mathf.Max(rowH, _partButton.CalcHeight(new GUIContent(labels[j - i]), w) + 6f);
+                    }
                     GUILayout.BeginHorizontal();
-                    for (int j = i; j < Math.Min(i + per, n); j++)
+                    for (int j = i; j < end; j++)
                     {
                         var p = cat.Parts[j];
-                        var fx = p.Effects();
-                        string label = p.IsStock ? "Stock" : p.Name + (fx.Count > 0 ? "\n<size=10>" + string.Join(", ", fx.ToArray()) + "</size>" : "");
-                        if (GUILayout.Button(label, p == fitted ? _onButton : _button, GUILayout.Width(w), GUILayout.MinHeight(34)) && p != fitted)
+                        string label = labels[j - i];
+                        if (GUILayout.Button(label, p == fitted ? _partButtonOn : _partButton, GUILayout.Width(w), GUILayout.Height(rowH)) && p != fitted)
                         {
                             if (p.IsStock) _profile.Parts.Remove(cat.Name);
                             else _profile.Parts[cat.Name] = p.Name;
@@ -1437,6 +1448,10 @@ namespace SledTuner
             _tabOff.normal.textColor = grey; _tabOff.hover.textColor = Yellow;
 
             _footer = new GUIStyle { padding = new RectOffset(12, 12, 6, 8) };
+
+            // Part buttons: bigger text, room for the name plus a line or two of effects.
+            _partButton = new GUIStyle(_button) { fontSize = 12, padding = new RectOffset(8, 8, 6, 6), margin = new RectOffset(0, 4, 2, 2), alignment = TextAnchor.MiddleCenter, wordWrap = true, clipping = TextClipping.Overflow };
+            _partButtonOn = new GUIStyle(_onButton) { fontSize = 12, padding = new RectOffset(8, 8, 6, 6), margin = new RectOffset(0, 4, 2, 2), alignment = TextAnchor.MiddleCenter, wordWrap = true, clipping = TextClipping.Overflow };
             _banner.normal.background = Tex(new Color(0.07f, 0.07f, 0.09f, 0.85f));
         }
 
