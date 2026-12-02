@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`MelonInfo(... "0.6.3" ...)`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`public const string Version = "0.7.0"`, used by `MelonInfo`) when shipping a change.
 - **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
   `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
   - `v0.3.2`: last build without part sounds.
@@ -112,7 +112,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   - **Clutch tuning (0.6.7, `src/ClutchTuner.cs`):** `clutchRpmMin/Max` are excluded from the scanner (ExcludeNames),
     so RPM parts no longer move them. Part effects `engage=` (moves the whole band; clamped to grab >= 1500 rpm and a
     band >= 100 rpm), `hookup=` (% on rpmSensitivity, clamped <= 0.95) and `feather=` (percentage points on
-    minThrottleOnClutchEngagement), plus Engagement / Hook-up / Light-throttle sliders on the Sliders tab (profile keys
+    minThrottleOnClutchEngagement), plus Engagement / Hook-up / Light-throttle sliders on the Tuning tab (profile keys
     ClutchEngage/ClutchHookup/ClutchFeather), stacked on the parts. Kits: Sport engage -300 hookup 15; Mountain -500,
     hookup 20, feather 10; Race -700, hookup 40 (they keep their rpm= for the speed caps). Old default clutch lines in
     parts.cfg are rewritten by `UpdateOldDefaults`. Restored with everything else on F9 stock / sled change. Logs
@@ -150,6 +150,16 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   exhaust emitters (the engine sound itself isn't swapped). Parts get `turbo=1|2` and `loud=%` in parts.cfg.
 - **IMGUI:** anything that changes how many controls draw (tabs, foldouts, rescans) goes through `Defer()` so it runs
   on the next Layout pass, avoiding "Getting control N's position" errors.
+
+## Panel look (0.7.0, for public release)
+
+The owner picked mockup A ("Clean") with C's yellow title strip. `DrawWindow` draws: a 1 px yellow outline, `DrawStrip`
+(title, sled name, TUNED/STOCK badge = F9, X; it's the drag area, `StripHeight`), stat cards (`DrawStatCards`, Parts tab
+only: hp, weight, hp/100 kg, clutch grab rpm or RPM), underlined tabs Parts / Tuning / Timer / Settings, the tab in a
+scroll view, and `DrawFooter` (status or "Saved for this sled", Reset to stock). Each part's options are one row of
+buttons (wraps after 4; 3 per row for 5-6 options), name plus effects. Developer tools (Prev/Next/Rescan, Dump fields,
+keep re-applying, stock hp/rpm rating, What's changing) live on Settings with sound and gauge options. The window style
+has zero padding so the strip spans the full width; `_body` and `_footer` styles add the padding.
 
 ## Owner's preferences
 

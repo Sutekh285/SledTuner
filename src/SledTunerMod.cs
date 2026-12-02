@@ -8,14 +8,16 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.7", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", SledTuner.SledTunerMod.Version, "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        enum Tab { Parts, Sliders, Changes, Timer }
+        public const string Version = "0.7.0";
+
+        enum Tab { Parts, Tuning, Timer, Settings }
 
         const int WindowId = 0x51ED7;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -25,9 +27,9 @@ namespace SledTuner
         List<PartCategory> _catalog = new List<PartCategory>();
         bool _open;
         Tab _tab = Tab.Parts;
-        Rect _win = new Rect(40, 40, 580, 300);
+        Rect _win = new Rect(40, 40, 620, 300);
         Vector2 _scroll;
-        bool _showAdvanced;
+        bool _showAdvanced, _showChanges;
         bool _keepApplied = true;
         float _nextEnforce, _nextAutoScan, _saveAt = -1f;
         string _status = "";
@@ -70,6 +72,9 @@ namespace SledTuner
         // ---- styles (created lazily inside OnGUI) -----------------------------
         bool _stylesReady;
         GUIStyle _window, _rich, _small, _big, _header, _button, _onButton, _tabButton, _stockButton, _section, _banner;
+        GUIStyle _strip, _stripTitle, _stripText, _badge, _badgeStock, _body, _card, _cardLabel, _cardBig, _tabOn, _tabOff, _footer;
+        Texture2D _divider, _sectionLine;
+        const float StripHeight = 34f;
         Texture2D _barBg, _barFill;
 
         static readonly Color Yellow = new Color(1f, 0.93f, 0.1f);
@@ -158,8 +163,8 @@ namespace SledTuner
             DrawOverlays();
             if (!_open) return;
 
-            _win.width = Mathf.Min(580f, Screen.width - 20f);
-            _win = GUILayout.Window(WindowId, _win, DrawWindow, "SLED TUNER", _window);
+            _win.width = Mathf.Min(620f, Screen.width - 20f);
+            _win = GUILayout.Window(WindowId, _win, DrawWindow, "", _window);
         }
 
         public override void OnApplicationQuit()
@@ -718,123 +723,93 @@ namespace SledTuner
                 foreach (var a in run) a();
             }
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("F8 to hide  ·  drag the title bar to move", _small);
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("CLOSE", _button, GUILayout.Width(70))) SetOpen(false);
-            GUILayout.EndHorizontal();
+            // Thin yellow outline around the panel.
+            if (Event.current.type == EventType.Repaint)
+            {
+                float w = _win.width, h = _win.height;
+                GUI.DrawTexture(new Rect(0, 0, w, 1), _barFill);
+                GUI.DrawTexture(new Rect(0, h - 1, w, 1), _barFill);
+                GUI.DrawTexture(new Rect(0, 0, 1, h), _barFill);
+                GUI.DrawTexture(new Rect(w - 1, 0, 1, h), _barFill);
+            }
+
+            DrawStrip();
+            GUILayout.BeginVertical(_body);
 
             if (_sledBody == null)
             {
-                GUILayout.Space(8);
+                GUILayout.Space(4);
                 GUILayout.Label("No sled found yet. Get on a sled, then press Find sled.", _rich);
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("Find sled", _button)) Defer(() => FindSled(true));
-                if (GUILayout.Button("Dump scene info", _button)) DumpFields();
+                if (GUILayout.Button("Find sled", _button, GUILayout.Width(120))) Defer(() => FindSled(true));
+                if (GUILayout.Button("Dump scene info", _button, GUILayout.Width(140))) DumpFields();
+                GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
                 DrawStatus();
-                GUI.DragWindow(new Rect(0, 0, 10000, 24));
+                GUILayout.EndVertical();
+                GUI.DragWindow(new Rect(0, 0, 10000, StripHeight));
                 return;
             }
 
             var totals = Totals();
-            DrawBuildHeader(totals);
+            if (_tab == Tab.Parts) DrawStatCards(totals);
+            DrawTabs();
 
-            // Tabs
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Parts", _tab == Tab.Parts ? _onButton : _tabButton)) Defer(() => _tab = Tab.Parts);
-            if (GUILayout.Button("Sliders", _tab == Tab.Sliders ? _onButton : _tabButton)) Defer(() => _tab = Tab.Sliders);
-            if (GUILayout.Button("What's changing", _tab == Tab.Changes ? _onButton : _tabButton)) Defer(() => _tab = Tab.Changes);
-            if (GUILayout.Button("Timer & gauge", _tab == Tab.Timer ? _onButton : _tabButton)) Defer(() => _tab = Tab.Timer);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("<color=#AAAAAA>Wrong sled? (" + (_candidateIndex + 1) + "/" + _candidates.Count + ")</color>", _small);
-            if (GUILayout.Button("< Prev", _button, GUILayout.Width(60))) Defer(() => SelectCandidate(_candidateIndex - 1));
-            if (GUILayout.Button("Next >", _button, GUILayout.Width(60))) Defer(() => SelectCandidate(_candidateIndex + 1));
-            if (GUILayout.Button("Rescan", _button, GUILayout.Width(60))) Defer(() => FindSled(true));
-            GUILayout.EndHorizontal();
-            GUILayout.Space(4);
-
-            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(Mathf.Clamp(Screen.height - 330f, 200f, 480f)));
+            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(Mathf.Clamp(Screen.height - (_tab == Tab.Parts ? 330f : 250f), 200f, 520f)));
             switch (_tab)
             {
                 case Tab.Parts: DrawPartsTab(totals); break;
-                case Tab.Sliders: DrawSlidersTab(totals); break;
-                case Tab.Changes: DrawChanges(totals); break;
+                case Tab.Tuning: DrawTuningTab(totals); break;
                 case Tab.Timer: DrawTimerTab(); break;
+                case Tab.Settings: DrawSettingsTab(totals); break;
             }
             GUILayout.EndScrollView();
+            GUILayout.EndVertical();
 
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Reset all to stock", _button))
-            {
-                Defer(() =>
-                {
-                    _profile.ResetAll();
-                    Changed();
-                    _status = "Everything back to stock.";
-                });
-            }
-            if (GUILayout.Button("Dump fields", _button)) DumpFields();
-            GUILayout.EndHorizontal();
-            GUILayout.Label("<color=#AAAAAA>Parts apply right away and save for each sled.</color>", _small);
-            DrawStatus();
-
-            GUI.DragWindow(new Rect(0, 0, 10000, 24));
+            DrawFooter();
+            GUI.DragWindow(new Rect(0, 0, 10000, StripHeight));
         }
 
-        void DrawBuildHeader(PartTotals t)
+        /// <summary>The yellow title strip: name, sled, TUNED/STOCK badge (same as F9) and close. Drag it to move the panel.</summary>
+        void DrawStrip()
+        {
+            GUILayout.BeginHorizontal(_strip, GUILayout.Height(StripHeight));
+            GUILayout.Label("SLED TUNER", _stripTitle);
+            GUILayout.FlexibleSpace();
+            if (_sledName != null) GUILayout.Label(_sledName, _stripText);
+            if (_sledBody != null && GUILayout.Button(_stockMode ? "STOCK · F9" : "TUNED · F9", _stockMode ? _badgeStock : _badge))
+                Defer(ToggleStockMode);
+            if (GUILayout.Button("X", _badge, GUILayout.Width(26))) SetOpen(false);
+            GUILayout.EndHorizontal();
+        }
+
+        /// <summary>Four cards with the build's key numbers, each against stock.</summary>
+        void DrawStatCards(PartTotals t)
         {
             float stock = StockHp, tuned = TunedHp(t), mass = TunedMass(t);
-            float stockRpm = StockRpm, tunedRpm = TunedRpm(t);
+            float cardW = (_win.width - 24f - 18f) / 4f;
+            bool hasPower = Found(StatCategory.Power);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("<size=16><b>" + _sledName + "</b></size>", _rich);
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button(_stockMode ? "STOCK  (F9)" : "TUNED  (F9)", _stockMode ? _stockButton : _onButton, GUILayout.Width(110)))
-                Defer(ToggleStockMode);
+            Card(cardW, "Horsepower",
+                 hasPower ? Highlight(tuned.ToString("0", Inv), tuned - stock) : "<color=#888888>" + tuned.ToString("0", Inv) + "</color>",
+                 hasPower ? "stock " + stock.ToString("0", Inv) + " · " + HpDelta(tuned - stock) : "<color=#FF8866>not found in game</color>");
+            Card(cardW, "Weight", mass.ToString("0", Inv) + " kg",
+                 "stock " + _originalMass.ToString("0", Inv) + " · " + Delta(mass - _originalMass, "kg"));
+            Card(cardW, "hp per 100 kg", Highlight((tuned / mass * 100f).ToString("0.0", Inv), tuned / mass - stock / _originalMass),
+                 "stock " + (stock / _originalMass * 100f).ToString("0.0", Inv));
+            if (_clutch.Found)
+                Card(cardW, "Clutch grabs", Highlight(_clutch.Min.ToString("0", Inv), _clutch.StockMin - _clutch.Min),
+                     "stock " + _clutch.StockMin.ToString("0", Inv) + " rpm");
+            else
+            {
+                float stockRpm = StockRpm, tunedRpm = TunedRpm(t);
+                Card(cardW, "RPM", Highlight(tunedRpm.ToString("0", Inv), tunedRpm - stockRpm), "stock " + stockRpm.ToString("0", Inv));
+            }
             GUILayout.EndHorizontal();
+
             if (_stockMode)
-                GUILayout.Label("<color=#66CCFF>Stock mode: the sled is running stock right now. Your build is kept; press F9 to switch back.</color>", _small);
-
-            // Stock ratings (what "stock" means for this sled), adjustable
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("<color=#AAAAAA>stock rating</color>  " + stock.ToString("0", Inv) + " hp", _small, GUILayout.ExpandWidth(false));
-            if (GUILayout.Button("-5", _button, GUILayout.Width(32))) { _profile.StockHp = Mathf.Max(5f, stock - 5f); Changed(); }
-            if (GUILayout.Button("+5", _button, GUILayout.Width(32))) { _profile.StockHp = stock + 5f; Changed(); }
-            GUILayout.Space(12);
-            GUILayout.Label(stockRpm.ToString("0", Inv) + " rpm", _small, GUILayout.ExpandWidth(false));
-            if (GUILayout.Button("-50", _button, GUILayout.Width(38))) { _profile.StockRpm = Mathf.Max(1000f, stockRpm - 50f); Changed(); }
-            if (GUILayout.Button("+50", _button, GUILayout.Width(38))) { _profile.StockRpm = stockRpm + 50f; Changed(); }
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-
-            // If the game has no matching values, say so instead of showing gains that do nothing.
-            bool hasPower = Found(StatCategory.Power), hasRpm = Found(StatCategory.TopSpeed);
-            string hpPart = hasPower
-                ? "<color=#AAAAAA>Horsepower</color>  " + stock.ToString("0", Inv) + " → <color=#FFED1A><b>" + tuned.ToString("0", Inv) + " hp</b></color>" +
-                  "  <size=11>" + HpDelta(tuned - stock) + "</size>"
-                : "<color=#AAAAAA>Horsepower</color>  " + stock.ToString("0", Inv) + " → <color=#888888>" + tuned.ToString("0", Inv) +
-                  " hp</color>  <size=11><color=#FF8866>not found in game</color></size>";
-            string rpmPart = hasRpm
-                ? "<color=#AAAAAA>RPM</color>  " + stockRpm.ToString("0", Inv) + " → <color=#FFED1A><b>" + tunedRpm.ToString("0", Inv) + " rpm</b></color>" +
-                  "  <size=11>" + Delta(tunedRpm - stockRpm, "rpm") + "</size>"
-                : "<color=#AAAAAA>RPM</color>  " + stockRpm.ToString("0", Inv) + " → <color=#888888>" + tunedRpm.ToString("0", Inv) +
-                  " rpm</color>  <size=11><color=#FF8866>not found in game</color></size>";
-            GUILayout.Label(hpPart + "      " + rpmPart, _big);
-            GUILayout.Label(
-                "<color=#AAAAAA>Weight</color>  " + _originalMass.ToString("0", Inv) + " → <b>" + mass.ToString("0", Inv) + " kg</b>" +
-                "      <color=#AAAAAA>hp/100kg</color>  <b>" + (tuned / mass * 100f).ToString("0.0", Inv) + "</b>", _big);
-
-            // Power bar: full at 2.5x stock horsepower
-            Rect r = GUILayoutUtility.GetRect(10f, 8f, GUILayout.ExpandWidth(true));
-            GUI.DrawTexture(r, _barBg);
-            float frac = Mathf.Clamp01(tuned / (stock * 2.5f));
-            GUI.DrawTexture(new Rect(r.x, r.y, r.width * frac, r.height), _barFill);
-
-            var fitted = _catalog.Select(FittedPart).Where(p => !p.IsStock).Select(p => p.Name).ToList();
-            if (_profile.ExtraHp != 0f) fitted.Add("extra power " + HpPlain(_profile.ExtraHp));
-            GUILayout.Label("<color=#AAAAAA>Fitted: " + (fitted.Count > 0 ? string.Join(", ", fitted.ToArray()) : "all stock") + "</color>", _small);
+                GUILayout.Label("<color=#66CCFF>Running stock right now. Your build is kept; press F9 to switch back.</color>", _small);
 
             // Fuel, only when a part changes it.
             if (t.FuelPct != 0f || t.TankPct != 0f)
@@ -844,8 +819,8 @@ namespace SledTuner
                               (t.TankPct != 0f ? "tank " + (t.TankPct > 0 ? "+" : "") + t.TankPct.ToString("0", Inv) + "%   " : "") +
                               (t.FuelPct != 0f ? "use " + (t.FuelPct > 0 ? "+" : "") + t.FuelPct.ToString("0", Inv) + "%   " : "") +
                               "<color=#AAAAAA>a tank lasts</color> <b>x" + (1f / fm).ToString("0.00", Inv) + "</b>";
-                if (_fuelUsage == null) fuel += "  <size=11><color=#FF8866>not found in game</color></size>";
-                else if (!FuelUseOn()) fuel += "  <size=11><color=#AAAAAA>(fuel use is switched off in this game mode)</color></size>";
+                if (_fuelUsage == null) fuel += "  <color=#FF8866>not found in game</color>";
+                else if (!FuelUseOn()) fuel += "  <color=#AAAAAA>(fuel use is off in this game mode)</color>";
                 GUILayout.Label(fuel, _small);
             }
 
@@ -856,8 +831,83 @@ namespace SledTuner
             if (!Found(StatCategory.Suspension)) missing.Add("suspension");
             if (missing.Count > 0)
                 GUILayout.Label("<color=#FF8866>Not found in game: " + string.Join(", ", missing.ToArray()) +
-                                ". Upgrades for these won't change the sled. Press Dump fields and send the file to check.</color>", _small);
+                                ". Upgrades for these won't change the sled. Settings → Dump fields, and send the file to check.</color>", _small);
+        }
+
+        void Card(float width, string label, string big, string sub)
+        {
+            GUILayout.BeginVertical(_card, GUILayout.Width(width));
+            GUILayout.Label(label, _cardLabel);
+            GUILayout.Label(big, _cardBig);
+            GUILayout.Label(sub, _cardLabel);
+            GUILayout.EndVertical();
+        }
+
+        /// <summary>Yellow when better than stock, white otherwise.</summary>
+        static string Highlight(string text, float gain)
+        {
+            return gain > 0.0001f ? "<color=#FFED1A>" + text + "</color>" : text;
+        }
+
+        void DrawTabs()
+        {
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            TabButton("Parts", Tab.Parts);
+            TabButton("Tuning", Tab.Tuning);
+            TabButton("Timer", Tab.Timer);
+            TabButton("Settings", Tab.Settings);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            Divider();
             GUILayout.Space(4);
+        }
+
+        void TabButton(string name, Tab tab)
+        {
+            bool on = _tab == tab;
+            if (GUILayout.Button(name, on ? _tabOn : _tabOff) && !on) Defer(() => _tab = tab);
+            if (on && Event.current.type == EventType.Repaint)
+            {
+                var r = GUILayoutUtility.GetLastRect();
+                GUI.DrawTexture(new Rect(r.x, r.yMax - 2f, r.width, 2f), _barFill);
+            }
+        }
+
+        void Divider()
+        {
+            var r = GUILayoutUtility.GetRect(10f, 1f, GUILayout.ExpandWidth(true));
+            if (Event.current.type == EventType.Repaint) GUI.DrawTexture(r, _divider);
+        }
+
+        /// <summary>A yellow section heading with a thin line under it.</summary>
+        void SectionHead(string title, bool line = false)
+        {
+            GUILayout.Label("<b>" + title + "</b>", _section);
+            if (line)
+            {
+                var r = GUILayoutUtility.GetRect(10f, 2f, GUILayout.ExpandWidth(true));
+                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(r, _sectionLine);
+                GUILayout.Space(2);
+            }
+        }
+
+        void DrawFooter()
+        {
+            Divider();
+            GUILayout.BeginHorizontal(_footer);
+            GUILayout.Label("<color=#8B909C>" + (string.IsNullOrEmpty(_status) ? "Saved for this sled" : _status) + "</color>", _small);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Reset to stock", _button, GUILayout.Width(120)))
+            {
+                Defer(() =>
+                {
+                    _profile.ResetAll();
+                    Changed();
+                    _status = "Everything back to stock.";
+                });
+            }
+            GUILayout.EndHorizontal();
         }
 
         bool Found(StatCategory c)
@@ -870,7 +920,7 @@ namespace SledTuner
         void DrawPartsTab(PartTotals t)
         {
             // Extra power, in horsepower
-            GUILayout.Label("<color=#FFED1A><b>EXTRA POWER</b></color>", _rich);
+            SectionHead("EXTRA POWER");
             GUILayout.BeginHorizontal();
             GUILayout.BeginVertical();
             GUILayout.Space(8);
@@ -878,15 +928,13 @@ namespace SledTuner
             GUILayout.EndVertical();
             extra = Mathf.Round(extra / 5f) * 5f;
             GUILayout.Label("<b>" + HpDelta(extra) + "</b>", _rich, GUILayout.Width(80));
-            if (GUILayout.Button("0 hp", _button, GUILayout.Width(50))) extra = 0f;
+            if (GUILayout.Button("0", _button, GUILayout.Width(36))) extra = 0f;
             GUILayout.EndHorizontal();
             if (Math.Abs(extra - _profile.ExtraHp) > 0.01f) { _profile.ExtraHp = extra; Changed(); }
-            GUILayout.Label("<color=#AAAAAA>Added on top of your parts. The mod turns horsepower into the game's own engine values (x" +
-                            CategoryMult(StatCategory.Power, t).ToString("0.00", Inv) + " right now).</color>", _small);
-            GUILayout.Space(8);
+            GUILayout.Label("<color=#8B909C>Added on top of your parts.</color>", _small);
 
             // Builds
-            GUILayout.Label("<color=#FFED1A><b>BUILDS</b></color>  <color=#AAAAAA>one click sets every part</color>", _rich);
+            SectionHead("BUILDS");
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Stock", _button)) ApplyPreset("Stock", Picks());
             if (GUILayout.Button("Bolt-ons", _button))
@@ -900,32 +948,31 @@ namespace SledTuner
                 ApplyPreset("Full build", Picks("Exhaust", 2, "Intake", 2, "Reeds", 1, "Clutch", 3, "Tune / Turbo", 3,
                                                 "Track", 1, "Skis", 1, "Shocks", 3, "Fuel Tank", 2));
             GUILayout.EndHorizontal();
-            GUILayout.Space(6);
 
-            // Parts in sections (Engine, Handling, Fuel), two buttons per row
-            float half = (_win.width - 60f) / 2f;
+            // Parts in sections (Engine, Handling, Fuel); every option for a part in one row (wraps after four).
+            float inner = _win.width - 24f - 22f; // body padding and scrollbar
             string section = null;
             foreach (var cat in _catalog)
             {
                 if (cat.Section != section)
                 {
                     section = cat.Section;
-                    GUILayout.Space(8);
-                    GUILayout.Label("<b>" + (section ?? "Other").ToUpperInvariant() + "</b>", _section);
-                    Rect line = GUILayoutUtility.GetRect(10f, 2f, GUILayout.ExpandWidth(true));
-                    GUI.DrawTexture(line, _barFill);
-                    GUILayout.Space(2);
+                    GUILayout.Space(4);
+                    SectionHead((section ?? "Other").ToUpperInvariant(), true);
                 }
                 var fitted = FittedPart(cat);
-                GUILayout.Label("<color=#FFED1A><b>" + cat.Name + "</b></color>   " + (fitted.IsStock ? "Stock" : fitted.Name), _header);
-                for (int i = 0; i < cat.Parts.Count; i += 2)
+                GUILayout.Label("<b>" + cat.Name + "</b>  <color=#8B909C>· " + (fitted.IsStock ? "Stock" : fitted.Name) + "</color>", _header);
+                int n = cat.Parts.Count, per = n <= 4 ? n : n <= 6 ? 3 : 4;
+                float w = (inner - (per - 1) * 4f) / per;
+                for (int i = 0; i < n; i += per)
                 {
                     GUILayout.BeginHorizontal();
-                    for (int j = i; j < Math.Min(i + 2, cat.Parts.Count); j++)
+                    for (int j = i; j < Math.Min(i + per, n); j++)
                     {
                         var p = cat.Parts[j];
-                        string label = p.IsStock ? "Stock " + cat.Name.ToLowerInvariant() : p.ButtonLabel();
-                        if (GUILayout.Button(label, p == fitted ? _onButton : _button, GUILayout.Width(half)) && p != fitted)
+                        var fx = p.Effects();
+                        string label = p.IsStock ? "Stock" : p.Name + (fx.Count > 0 ? "\n<size=10>" + string.Join(", ", fx.ToArray()) + "</size>" : "");
+                        if (GUILayout.Button(label, p == fitted ? _onButton : _button, GUILayout.Width(w), GUILayout.MinHeight(34)) && p != fitted)
                         {
                             if (p.IsStock) _profile.Parts.Remove(cat.Name);
                             else _profile.Parts[cat.Name] = p.Name;
@@ -935,16 +982,14 @@ namespace SledTuner
                     }
                     GUILayout.EndHorizontal();
                 }
-                GUILayout.Space(4);
             }
+            GUILayout.Space(4);
         }
 
-        void DrawSlidersTab(PartTotals t)
+        void DrawTuningTab(PartTotals t)
         {
-            GUILayout.Label("<color=#AAAAAA>Power is set in horsepower on the Parts tab (x" +
-                            CategoryMult(StatCategory.Power, t).ToString("0.00", Inv) + "). Parts with grip/steer/susp/speed bonuses stack on top of these sliders.</color>", _small);
-            GUILayout.Space(4);
-
+            SectionHead("HANDLING");
+            GUILayout.Label("<color=#8B909C>Parts with grip, steering, suspension or speed bonuses stack on top of these. Power is set on the Parts tab.</color>", _small);
             foreach (var c in Categories.All)
             {
                 if (c == StatCategory.Power) continue;
@@ -953,34 +998,27 @@ namespace SledTuner
                 if (c == StatCategory.TopSpeed && count > 0)
                 {
                     float v0 = _profile.Get(c);
-                    string rpmLabel = "Top speed / RPM\n<size=10><color=#AAAAAA>" + count + " value" + (count == 1 ? "" : "s") +
-                                      ", " + TunedRpm(t).ToString("0", Inv) + " rpm with parts</color></size>";
+                    string rpmLabel = "Top speed / RPM\n<size=10><color=#8B909C>" + TunedRpm(t).ToString("0", Inv) + " rpm with parts</color></size>";
                     if (MultSlider(rpmLabel, ref v0, 0.25f, 4f)) { _profile.Mult[c] = v0; Changed(); }
                     continue;
                 }
                 string label = Categories.Label(c) + (count == 0
-                    ? "\n<size=10><color=#888888>nothing found</color></size>"
-                    : "\n<size=10><color=#AAAAAA>" + count + " value" + (count == 1 ? "" : "s") + ", with parts x" + total.ToString("0.00", Inv) + "</color></size>");
+                    ? "\n<size=10><color=#888888>not found in game</color></size>"
+                    : "\n<size=10><color=#8B909C>with parts x" + total.ToString("0.00", Inv) + "</color></size>");
                 float v = _profile.Get(c);
                 if (MultSlider(label, ref v, 0.25f, 4f)) { _profile.Mult[c] = v; Changed(); }
             }
 
-            float w = _profile.WeightMult;
-            string wLabel = "Weight\n<size=10><color=#AAAAAA>" + _originalMass.ToString("0", Inv) + " → " +
+            float wm = _profile.WeightMult;
+            string wLabel = "Weight\n<size=10><color=#8B909C>" + _originalMass.ToString("0", Inv) + " → " +
                             TunedMass(t).ToString("0", Inv) + " kg with parts</color></size>";
-            if (MultSlider(wLabel, ref w, 0.5f, 1.5f)) { _profile.WeightMult = w; Changed(); }
+            if (MultSlider(wLabel, ref wm, 0.5f, 1.5f)) { _profile.WeightMult = wm; Changed(); }
 
             DrawClutchSliders(t);
-
-            _keepApplied = GUILayout.Toggle(_keepApplied, " Keep re-applying every second (in case the game resets values)");
-            bool sound = GUILayout.Toggle(_soundOn, " Part sounds (turbo sounds, louder or quieter exhaust)");
-            if (sound != _soundOn) { _soundOn = sound; SaveSettings(); Changed(); }
-            if (!string.IsNullOrEmpty(_audio.Status))
-                GUILayout.Label("<color=" + (_audio.Broken ? "#FF8866" : "#AAAAAA") + ">" + _audio.Status + "</color>", _small);
-            GUILayout.Space(6);
+            GUILayout.Space(8);
 
             bool adv = GUILayout.Toggle(_showAdvanced, (_showAdvanced ? "[-] " : "[+] ") +
-                                        "<color=#FFED1A><b>ADVANCED</b></color>  (tune individual values)", _header);
+                                        "<color=#FFED1A><b>ADVANCED</b></color>  <color=#8B909C>(tune single values)</color>", _header);
             if (adv != _showAdvanced) Defer(() => _showAdvanced = adv);
             if (_showAdvanced) DrawAdvanced(t);
         }
@@ -988,8 +1026,8 @@ namespace SledTuner
         /// <summary>Clutch sliders. They add to the clutch parts' effects (see ClutchTuner for what the game does).</summary>
         void DrawClutchSliders(PartTotals t)
         {
-            GUILayout.Space(6);
-            GUILayout.Label("<color=#FFED1A><b>CLUTCH</b></color>", _rich);
+            GUILayout.Space(4);
+            SectionHead("CLUTCH");
             if (!_clutch.Found)
             {
                 GUILayout.Label("<color=#888888>The clutch wasn't found on this sled, so these do nothing.</color>", _small);
@@ -1091,58 +1129,65 @@ namespace SledTuner
 
         void DrawTimerTab()
         {
-            GUILayout.Label("<color=#FFED1A><b>STOCK / TUNED</b></color>", _rich);
-            GUILayout.Label("<color=#AAAAAA>Press <b>F9</b> while riding to switch this sled between stock and your build. Use it with the timer to compare.</color>", _small);
-            GUILayout.Space(6);
-
-            GUILayout.Label("<color=#FFED1A><b>PERFORMANCE TIMER</b></color>", _rich);
-            GUILayout.Label("<color=#AAAAAA>Stop, then go: the timer starts when the sled moves, and shows the result at the top of the screen.</color>", _small);
+            GUILayout.Space(4);
             GUILayout.BeginHorizontal();
             bool timerOn = GUILayout.Toggle(_timerOn, " Timer on");
             if (timerOn != _timerOn) { _timerOn = timerOn; SaveSettings(); }
+            string state = !_timerOn ? "off" : _timer.Running ? "timing..." : _timer.Armed ? "ready, go!" : "stop the sled to get ready";
+            GUILayout.Label("<color=#8B909C>" + state + "</color>", _small);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("km/h", !_timer.Mph ? _onButton : _button, GUILayout.Width(60))) { _timer.Mph = false; SaveSettings(); }
-            if (GUILayout.Button("mph", _timer.Mph ? _onButton : _button, GUILayout.Width(60))) { _timer.Mph = true; SaveSettings(); }
-            if (GUILayout.Button("Clear times", _button, GUILayout.Width(100))) Defer(() => _timer.Clear());
+            if (GUILayout.Button("km/h", !_timer.Mph ? _onButton : _button, GUILayout.Width(56))) { _timer.Mph = false; SaveSettings(); }
+            if (GUILayout.Button("mph", _timer.Mph ? _onButton : _button, GUILayout.Width(56))) { _timer.Mph = true; SaveSettings(); }
+            if (GUILayout.Button("Clear times", _button, GUILayout.Width(96))) Defer(() => _timer.Clear());
             GUILayout.EndHorizontal();
-            string state = !_timerOn ? "off" : _timer.Running ? "timing..." : _timer.Armed ? "ready - go!" : "stop the sled to get ready";
-            GUILayout.Label("<color=#AAAAAA>Timer: " + state + "</color>", _small);
+            GUILayout.Label("<color=#8B909C>Stop, then go: the timer starts when the sled moves and shows the result at the top of the screen. " +
+                            "Press F9 to compare stock and your build.</color>", _small);
 
             // Best times on this sled, stock vs tuned
             bool mph = _timer.Mph;
             var targets = _timer.Targets(mph);
             string u = _timer.Unit(mph);
-            GUILayout.Label("<b>Best on " + _sledName + "</b>", _rich);
+            SectionHead("BEST ON " + _sledName.ToUpperInvariant());
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("", _small, GUILayout.Width(70));
+            for (int i = 0; i < 2; i++) GUILayout.Label("<color=#8B909C>0-" + targets[i].ToString("0", Inv) + "</color>", _small, GUILayout.Width(90));
+            GUILayout.Label("<color=#8B909C>Top</color>", _small, GUILayout.Width(90));
+            GUILayout.EndHorizontal();
             foreach (var mode in new[] { "Stock", "Tuned" })
             {
-                var bits = new List<string>();
+                string col = mode == "Stock" ? "#66CCFF" : "#FFED1A";
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("<color=" + col + "><b>" + mode + "</b></color>", _rich, GUILayout.Width(70));
                 for (int i = 0; i < 2; i++)
                 {
                     var b = _timer.Best(_sledName, mode, mph, i);
-                    bits.Add("0-" + targets[i].ToString("0", Inv) + " " + (b != null ? b.Value.ToString("0.00", Inv) + " s" : "-"));
+                    GUILayout.Label(b != null ? b.Value.ToString("0.00", Inv) + " s" : "<color=#555A63>-</color>", _rich, GUILayout.Width(90));
                 }
                 float top = _timer.BestTop(_sledName, mode, mph);
-                bits.Add("top " + (top > 0f ? top.ToString("0", Inv) + " " + u : "-"));
-                GUILayout.Label("<color=" + (mode == "Stock" ? "#66CCFF" : "#FFED1A") + ">" + mode + "</color>   " +
-                                string.Join("    ", bits.ToArray()), _small);
+                GUILayout.Label(top > 0f ? top.ToString("0", Inv) + " " + u : "<color=#555A63>-</color>", _rich, GUILayout.Width(90));
+                GUILayout.EndHorizontal();
             }
 
             var runs = _timer.History.Where(r => r.Sled == _sledName).Take(8).ToList();
-            if (runs.Count > 0)
-            {
-                GUILayout.Space(4);
-                GUILayout.Label("<b>Recent runs</b>", _rich);
-                foreach (var r in runs)
-                    GUILayout.Label("<color=#888888>" + r.When.ToString("HH:mm:ss", Inv) + "</color>  <color=" +
-                                    (r.Mode == "Stock" ? "#66CCFF" : "#FFED1A") + ">" + r.Mode + "</color>   " + _timer.Describe(r), _small);
-            }
-            GUILayout.Space(8);
+            SectionHead("RECENT RUNS");
+            if (runs.Count == 0) GUILayout.Label("<color=#8B909C>No runs on this sled yet.</color>", _small);
+            foreach (var r in runs)
+                GUILayout.Label("<color=#8B909C>" + r.When.ToString("HH:mm:ss", Inv) + "</color>   <color=" +
+                                (r.Mode == "Stock" ? "#66CCFF" : "#FFED1A") + ">" + r.Mode + "</color>   " + _timer.Describe(r), _small);
+        }
 
-            GUILayout.Label("<color=#FFED1A><b>BOOST GAUGE</b></color>", _rich);
-            GUILayout.Label("<color=#AAAAAA>Shows on sleds with a turbo (stock or fitted). Drag it to move it while this panel is open. " +
-                            "Boost comes from the game's turbo; psi is scaled to the turbo part (stock turbo about 9 psi, Big Turbo Kit about 14-15).</color>", _small);
+        void DrawSettingsTab(PartTotals t)
+        {
+            SectionHead("SOUND");
+            bool sound = GUILayout.Toggle(_soundOn, " Part sounds (turbo sounds, louder or quieter exhaust)");
+            if (sound != _soundOn) { _soundOn = sound; SaveSettings(); Changed(); }
+            if (!string.IsNullOrEmpty(_audio.Status))
+                GUILayout.Label("<color=" + (_audio.Broken ? "#FF8866" : "#8B909C") + ">" + _audio.Status + "</color>", _small);
+
+            SectionHead("BOOST GAUGE");
+            GUILayout.Label("<color=#8B909C>Shows on sleds with a turbo (stock or fitted). Drag it to move it while this panel is open.</color>", _small);
             GUILayout.BeginHorizontal();
-            bool gaugeOn = GUILayout.Toggle(_gaugeOn, " Boost gauge on");
+            bool gaugeOn = GUILayout.Toggle(_gaugeOn, " Boost gauge");
             if (gaugeOn != _gaugeOn) { _gaugeOn = gaugeOn; SaveSettings(); }
             GUILayout.Space(16);
             bool gaugeHud = GUILayout.Toggle(_gaugeHud, " Match the sled's HUD");
@@ -1152,19 +1197,56 @@ namespace SledTuner
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             GUILayout.Label("Size", GUILayout.Width(40));
+            GUILayout.BeginVertical();
+            GUILayout.Space(8);
             float scale = GUILayout.HorizontalSlider(_gaugeScale, 0.5f, 1.5f);
+            GUILayout.EndVertical();
             GUILayout.Label(Mathf.RoundToInt(_gaugeScale * 100f) + "%", GUILayout.Width(45));
             GUILayout.EndHorizontal();
             if (Mathf.Abs(scale - _gaugeScale) > 0.001f) { _gaugeScale = Mathf.Round(scale * 20f) / 20f; _settingsSaveAt = Time.unscaledTime + 1f; }
             if (_gaugeHud)
-                GUILayout.Label("<color=#AAAAAA>" + (_brand.UsingHud
-                    ? "Style: matches the sled's HUD" + (_brand.Brand != "" ? " (" + _brand.Brand + ", " + _brand.StyleName + ")" : " (" + _brand.StyleName + ")") + "."
+                GUILayout.Label("<color=#8B909C>" + (_brand.UsingHud
+                    ? "Style: matches the sled's HUD" + (_brand.Brand != "" ? " (" + _brand.Brand + ")" : "") + "."
                     : _brand.Broken ? "Style: the mod's own gauge (the sled's HUD couldn't be read; see the log)."
                     : "Style: the mod's own gauge until the game's HUD shows.") + "</color>", _small);
-            int level = _stockMode ? 0 : Totals().Turbo;
-            GUILayout.Label("<color=#AAAAAA>" + (PeakPsi(level) > 0f
+            int level = _stockMode ? 0 : t.Turbo;
+            GUILayout.Label("<color=#8B909C>" + (PeakPsi(level) > 0f
                 ? "Boost now: " + (_audio.Boost * PeakPsi(level)).ToString("0.0", Inv) + " psi (peak " + PeakPsi(level).ToString("0", Inv) + ")"
                 : "No turbo on this sled right now, so the gauge is hidden.") + "</color>", _small);
+
+            SectionHead("STOCK RATING");
+            GUILayout.Label("<color=#8B909C>What this sled makes stock. Power and RPM are scaled from these, so set them to match the real sled if you like.</color>", _small);
+            float stock = StockHp, stockRpm = StockRpm;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(stock.ToString("0", Inv) + " hp", _rich, GUILayout.Width(70));
+            if (GUILayout.Button("-5", _button, GUILayout.Width(36))) { _profile.StockHp = Mathf.Max(5f, stock - 5f); Changed(); }
+            if (GUILayout.Button("+5", _button, GUILayout.Width(36))) { _profile.StockHp = stock + 5f; Changed(); }
+            GUILayout.Space(20);
+            GUILayout.Label(stockRpm.ToString("0", Inv) + " rpm", _rich, GUILayout.Width(80));
+            if (GUILayout.Button("-50", _button, GUILayout.Width(40))) { _profile.StockRpm = Mathf.Max(1000f, stockRpm - 50f); Changed(); }
+            if (GUILayout.Button("+50", _button, GUILayout.Width(40))) { _profile.StockRpm = stockRpm + 50f; Changed(); }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            SectionHead("TROUBLESHOOTING");
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<color=#8B909C>Wrong sled? (" + (_candidateIndex + 1) + "/" + _candidates.Count + ")</color>", _small);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Prev", _button, GUILayout.Width(56))) Defer(() => SelectCandidate(_candidateIndex - 1));
+            if (GUILayout.Button("Next", _button, GUILayout.Width(56))) Defer(() => SelectCandidate(_candidateIndex + 1));
+            if (GUILayout.Button("Rescan", _button, GUILayout.Width(64))) Defer(() => FindSled(true));
+            if (GUILayout.Button("Dump fields", _button, GUILayout.Width(96))) DumpFields();
+            GUILayout.EndHorizontal();
+            _keepApplied = GUILayout.Toggle(_keepApplied, " Keep re-applying every second (in case the game resets values)");
+
+            GUILayout.Space(6);
+            bool ch = GUILayout.Toggle(_showChanges, (_showChanges ? "[-] " : "[+] ") +
+                                       "<b>What's changing</b>  <color=#8B909C>(every game value the mod edits)</color>", _header);
+            if (ch != _showChanges) Defer(() => _showChanges = ch);
+            if (_showChanges) DrawChanges(t);
+
+            GUILayout.Space(6);
+            GUILayout.Label("<color=#555A63>Sled Tuner " + Version + "</color>", _small);
         }
 
         void DrawAdvanced(PartTotals t)
@@ -1286,7 +1368,7 @@ namespace SledTuner
             _small = new GUIStyle(_rich) { fontSize = 11 };
             _big = new GUIStyle(_rich) { fontSize = 13 };
 
-            _header = new GUIStyle(GUI.skin.label) { richText = true, fontSize = 13 };
+            _header = new GUIStyle(GUI.skin.label) { richText = true, fontSize = 12 };
             _header.normal.textColor = Color.white;
             _header.margin = new RectOffset(4, 4, 8, 2);
 
@@ -1314,10 +1396,47 @@ namespace SledTuner
             _stockButton.hover.background = blue;
             _stockButton.active.background = blue;
 
-            _section = new GUIStyle(_rich) { fontSize = 14, margin = new RectOffset(4, 4, 6, 0) };
+            _section = new GUIStyle(_rich) { fontSize = 12, margin = new RectOffset(2, 4, 10, 3) };
             _section.normal.textColor = Yellow;
 
             _banner = new GUIStyle(_rich) { fontSize = 15, alignment = TextAnchor.MiddleCenter, wordWrap = false, padding = new RectOffset(12, 12, 4, 4) };
+
+            // Panel look (0.7.0): yellow title strip, stat cards, underlined tabs.
+            var ink = new Color(0.08f, 0.08f, 0.1f);
+            var grey = new Color(0.55f, 0.57f, 0.61f);
+            _window.padding = new RectOffset(0, 0, 0, 0);
+            _window.border = new RectOffset(0, 0, 0, 0);
+            _divider = Tex(new Color(0.165f, 0.172f, 0.2f, 1f));
+            _sectionLine = Tex(new Color(Yellow.r, Yellow.g, Yellow.b, 0.55f));
+
+            _strip = new GUIStyle { padding = new RectOffset(12, 8, 6, 6), margin = new RectOffset(0, 0, 0, 0) };
+            _strip.normal.background = yellow;
+            _stripTitle = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.BoldAndItalic, alignment = TextAnchor.MiddleLeft, fixedHeight = 22, wordWrap = false };
+            _stripTitle.normal.textColor = ink;
+            _stripText = new GUIStyle(_stripTitle) { fontSize = 13, fontStyle = FontStyle.Bold, margin = new RectOffset(4, 8, 4, 4) };
+
+            _badge = new GUIStyle(GUI.skin.button) { fontSize = 11, fontStyle = FontStyle.Bold, fixedHeight = 22, padding = new RectOffset(9, 9, 3, 3), margin = new RectOffset(4, 0, 0, 0), alignment = TextAnchor.MiddleCenter };
+            var inkTex = Tex(ink);
+            var inkHover = Tex(new Color(0.22f, 0.22f, 0.26f));
+            _badge.normal.background = inkTex; _badge.hover.background = inkHover; _badge.active.background = inkHover;
+            _badge.normal.textColor = Yellow; _badge.hover.textColor = Yellow; _badge.active.textColor = Yellow;
+            _badgeStock = new GUIStyle(_badge);
+            _badgeStock.normal.background = blue; _badgeStock.hover.background = blue; _badgeStock.active.background = blue;
+            _badgeStock.normal.textColor = ink; _badgeStock.hover.textColor = ink; _badgeStock.active.textColor = ink;
+
+            _body = new GUIStyle { padding = new RectOffset(12, 12, 10, 4) };
+            _card = new GUIStyle { padding = new RectOffset(10, 10, 6, 6), margin = new RectOffset(0, 6, 0, 4) };
+            _card.normal.background = Tex(new Color(0.115f, 0.12f, 0.145f, 1f));
+            _cardLabel = new GUIStyle(_small) { wordWrap = false, margin = new RectOffset(0, 0, 0, 0) };
+            _cardLabel.normal.textColor = grey;
+            _cardBig = new GUIStyle(_rich) { fontSize = 20, fontStyle = FontStyle.Bold, wordWrap = false, margin = new RectOffset(0, 0, 0, 0) };
+
+            _tabOn = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, padding = new RectOffset(2, 2, 6, 7), margin = new RectOffset(0, 18, 0, 0) };
+            _tabOn.normal.textColor = Color.white; _tabOn.hover.textColor = Color.white;
+            _tabOff = new GUIStyle(_tabOn) { fontStyle = FontStyle.Normal };
+            _tabOff.normal.textColor = grey; _tabOff.hover.textColor = Yellow;
+
+            _footer = new GUIStyle { padding = new RectOffset(12, 12, 6, 8) };
             _banner.normal.background = Tex(new Color(0.07f, 0.07f, 0.09f, 0.85f));
         }
 

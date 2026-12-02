@@ -2,29 +2,25 @@
 
 A single-player tuning panel for your sled. Press **F8** in game.
 
-## Tabs
+## The panel
+
+A yellow title strip shows the sled and a **TUNED · F9** badge (click it, or press F9, to switch to stock and back).
+Drag the strip to move the panel. Every tab has **Reset to stock** at the bottom.
 
 **Parts**
-- The header shows **stock hp → tuned hp**, weight, hp per 100 kg, a power bar, and the parts you've fitted.
+- Four cards at the top: **horsepower**, **weight**, **hp per 100 kg** and where the **clutch grabs**, each against stock.
 - **Extra power** slider, in horsepower (−50 to +300 hp), added on top of your parts.
 - **Builds** that set every part in one click: Stock, Bolt-ons, Handling, Turbo, Full build.
 - Parts in three sections: **Engine** (exhaust, tune/turbo, intake, reeds, clutch), **Handling** (track, skis, shocks) and
-  **Fuel** (fuel tank). Each button shows what the part does, e.g. `Lightweight Single Pipe (+8 hp, -4 kg)`.
+  **Fuel** (fuel tank). Each part's options sit in one row, with what they do, e.g. `Lightweight Single Pipe / +8 hp, -4 kg`.
 
-**Sliders**: grip, steering, suspension, top speed/RPM and weight. Part bonuses stack on top of these. The **Advanced** section gives any single value its own slider.
+**Tuning**: grip, steering, suspension, top speed/RPM and weight sliders, plus the **clutch** (engagement, hook-up,
+light-throttle pull). Part bonuses stack on top of these. **Advanced** gives any single value its own slider.
 
-**Clutch** (on the Sliders tab, and the clutch kits on the Parts tab):
-- **Engagement**: the RPM where the clutch starts to grab and where it's fully locked. Lower = power reaches the track sooner.
-- **Hook-up**: how fast the revs climb into that range, for a snappier launch.
-- **Light-throttle pull**: how much drive you get when feathering the throttle (stock is 20% on the sleds tested).
+**Timer**: best times for Stock and Tuned on this sled, recent runs, km/h or mph.
 
-In Sledders, engine power doesn't rise with RPM and every engine revs to 8500 at full throttle, so grabbing *sooner* is
-what helps (unlike a real sled, where you'd set engagement near peak power). Clutch kits: Sport grabs 300 rpm sooner
-(+15% hook-up), Mountain 500 sooner (+20% hook-up, +10% light-throttle pull, for deep snow), Race 700 sooner (+40% hook-up).
-
-**What's changing**: every value the mod edits on the sled, e.g. `EngineController.maxTorque: 450 → 580 x1.29 (+29%)`.
-
-**Timer & gauge**: best and recent times, km/h or mph, and the boost gauge settings.
+**Settings**: part sounds, the boost gauge, the sled's stock hp/RPM rating, and troubleshooting (wrong sled, Dump fields,
+and **What's changing**: every value the mod edits on the sled, e.g. `EngineController.maxTorque: 450 → 580 x1.29 (+29%)`).
 
 ## While riding
 
@@ -37,7 +33,7 @@ what helps (unlike a real sled, where you'd set engagement near peak power). Clu
   HUD: the mod reads the colours of the brand's RPM gauge (Ski-Doo, Lynx, Polaris, Arctic Cat, Ruffian, Retro or the
   default style) and draws the bar just above it, with a thin shadow so it reads over snow. If a HUD has no RPM gauge on
   screen (Ruffian), the bar sits in the bottom-right corner instead. Turn off **Match the sled's HUD** for
-  the mod's own round gauge. A **Size** slider is on the Timer tab.
+  the mod's own round gauge. A **Size** slider is on the Settings tab.
   Boost comes from the game's own turbo; the psi number is scaled to the turbo (stock about 9 psi, Big Turbo Kit 14–15).
   Drag it while the F8 panel is open to move it.
 
@@ -66,7 +62,7 @@ Each sled keeps its own engine sound. Parts change it like this:
   has a bigger blow-off than the **Upgraded Turbo**. On sleds that already have a turbo, both make the stock blow-off bigger.
 - **Exhaust parts** make the engine louder (single pipe +20%, race pipe +35%) or quieter (silencer −30%).
 
-Turn it off with **Part sounds** on the Sliders tab. If anything goes wrong with sound, the mod switches sounds off
+Turn it off with **Part sounds** on the Settings tab. If anything goes wrong with sound, the mod switches sounds off
 for that sled and keeps tuning working. The last build without sounds is saved as git tag `v0.3.2`.
 
 ## Editing parts
