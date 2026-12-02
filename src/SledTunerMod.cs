@@ -15,7 +15,7 @@ namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "0.7.1";
+        public const string Version = "0.7.2";
 
         enum Tab { Parts, Tuning, Timer, Settings }
 
@@ -936,22 +936,28 @@ namespace SledTuner
 
             // Builds
             SectionHead("BUILDS");
+            float inner = _win.width - 24f - 22f; // body padding and scrollbar
+            var bw = GUILayout.Width((inner - 4 * 4f) / 5f);
+            var bh = GUILayout.Height(34f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Stock", _button)) ApplyPreset("Stock", Picks());
-            if (GUILayout.Button("Bolt-ons", _button))
+            if (GUILayout.Button("Stock", _partButton, bw, bh)) ApplyPreset("Stock", Picks());
+            if (GUILayout.Button("Bolt-ons", _partButton, bw, bh))
                 ApplyPreset("Bolt-ons", Picks("Exhaust", 1, "Intake", 2, "Reeds", 1, "Clutch", 2));
-            if (GUILayout.Button("Handling", _button))
+            if (GUILayout.Button("Handling", _partButton, bw, bh))
                 ApplyPreset("Handling", Picks("Exhaust", 1, "Intake", 2, "Reeds", 1, "Clutch", 2, "Track", 1, "Skis", 1, "Shocks", 2));
-            if (GUILayout.Button("Turbo", _button))
+            if (GUILayout.Button("Turbo", _partButton, bw, bh))
                 ApplyPreset("Turbo", Picks("Exhaust", 1, "Intake", 2, "Reeds", 1, "Clutch", 2, "Tune / Turbo", 2, "Shocks", 1,
                                            "Fuel Tank", 1));
-            if (GUILayout.Button("Full build", _button))
+            if (GUILayout.Button("Full build", _partButton, bw, bh))
                 ApplyPreset("Full build", Picks("Exhaust", 2, "Intake", 2, "Reeds", 1, "Clutch", 3, "Tune / Turbo", 3,
                                                 "Track", 1, "Skis", 1, "Shocks", 3, "Fuel Tank", 2));
             GUILayout.EndHorizontal();
 
-            // Parts in sections (Engine, Handling, Fuel); every option for a part in one row (wraps after four).
-            float inner = _win.width - 24f - 22f; // body padding and scrollbar
+            // Parts in sections (Engine, Handling, Fuel). Every part button is the same size: four columns, and one
+            // height for all of them (the tallest label's), so the grid lines up from part to part.
+            const int Cols = 4;
+            float w = (inner - (Cols - 1) * 4f) / Cols;
+            float h = PartButtonHeight(w);
             string section = null;
             foreach (var cat in _catalog)
             {
@@ -963,27 +969,14 @@ namespace SledTuner
                 }
                 var fitted = FittedPart(cat);
                 GUILayout.Label("<b>" + cat.Name + "</b>  <color=#8B909C>· " + (fitted.IsStock ? "Stock" : fitted.Name) + "</color>", _header);
-                int n = cat.Parts.Count, per = n <= 4 ? n : n <= 6 ? 3 : 4;
-                float w = (inner - (per - 1) * 4f) / per;
-                for (int i = 0; i < n; i += per)
+                int n = cat.Parts.Count;
+                for (int i = 0; i < n; i += Cols)
                 {
-                    // Every button in a row gets the height of the tallest label, so no text is cut off.
-                    int end = Math.Min(i + per, n);
-                    var labels = new string[end - i];
-                    float rowH = 40f;
-                    for (int j = i; j < end; j++)
-                    {
-                        var part = cat.Parts[j];
-                        var fx = part.Effects();
-                        labels[j - i] = part.IsStock ? "Stock" : part.Name + (fx.Count > 0 ? "\n<size=11>" + string.Join(", ", fx.ToArray()) + "</size>" : "");
-                        rowH = Mathf.Max(rowH, _partButton.CalcHeight(new GUIContent(labels[j - i]), w) + 6f);
-                    }
                     GUILayout.BeginHorizontal();
-                    for (int j = i; j < end; j++)
+                    for (int j = i; j < Math.Min(i + Cols, n); j++)
                     {
                         var p = cat.Parts[j];
-                        string label = labels[j - i];
-                        if (GUILayout.Button(label, p == fitted ? _partButtonOn : _partButton, GUILayout.Width(w), GUILayout.Height(rowH)) && p != fitted)
+                        if (GUILayout.Button(PartLabel(p), p == fitted ? _partButtonOn : _partButton, GUILayout.Width(w), GUILayout.Height(h)) && p != fitted)
                         {
                             if (p.IsStock) _profile.Parts.Remove(cat.Name);
                             else _profile.Parts[cat.Name] = p.Name;
@@ -995,6 +988,28 @@ namespace SledTuner
                 }
             }
             GUILayout.Space(4);
+        }
+
+        static string PartLabel(Part p)
+        {
+            if (p.IsStock) return "Stock";
+            var fx = p.Effects();
+            return p.Name + (fx.Count > 0 ? "\n<size=11>" + string.Join(", ", fx.ToArray()) + "</size>" : "");
+        }
+
+        float _partH = -1f, _partHWidth = -1f;
+
+        /// <summary>One height for every part button: the tallest label at this width (worked out once per width).</summary>
+        float PartButtonHeight(float w)
+        {
+            if (Math.Abs(w - _partHWidth) < 0.5f && _partH > 0f) return _partH;
+            float h = 40f;
+            foreach (var cat in _catalog)
+                foreach (var p in cat.Parts)
+                    h = Mathf.Max(h, _partButton.CalcHeight(new GUIContent(PartLabel(p)), w) + 6f);
+            _partHWidth = w;
+            _partH = h;
+            return h;
         }
 
         void DrawTuningTab(PartTotals t)
@@ -1383,7 +1398,7 @@ namespace SledTuner
             _header.normal.textColor = Color.white;
             _header.margin = new RectOffset(4, 4, 8, 2);
 
-            _button = new GUIStyle(GUI.skin.button) { richText = true, fontStyle = FontStyle.Bold, fontSize = 11, wordWrap = true };
+            _button = new GUIStyle(GUI.skin.button) { richText = true, fontStyle = FontStyle.Bold, fontSize = 12, wordWrap = true, padding = new RectOffset(8, 8, 6, 6) };
             _button.normal.background = btn;
             _button.hover.background = btnHover;
             _button.active.background = btnHover;

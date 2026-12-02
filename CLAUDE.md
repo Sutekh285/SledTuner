@@ -11,7 +11,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Default game path: `C:\Program Files (x86)\Steam\steamapps\common\Sledders`. If the game is somewhere else:
   `dotnet build -c Release -p:GamePath="D:\SteamLibrary\steamapps\common\Sledders"`.
 - Close the game before building, or the copy into Mods can fail.
-- Bump the version in `src/SledTunerMod.cs` (`public const string Version = "0.7.1"`, used by `MelonInfo`) when shipping a change.
+- Bump the version in `src/SledTunerMod.cs` (`public const string Version = "0.7.2"`, used by `MelonInfo`) when shipping a change.
 - **Known-good builds** (DLL copies in `C:\Sledders Tuner Mod\Builds\` on the work PC; to go back, copy one into
   `<Sledders>\Mods` as `SledTuner.dll`, or `git checkout <tag>` and build). Tag each version that's confirmed working in game.
   - `v0.3.2`: last build without part sounds.
@@ -162,6 +162,9 @@ keep re-applying, stock hp/rpm rating, What's changing) live on Settings with so
 has zero padding so the strip spans the full width; `_body` and `_footer` styles add the padding.
 0.7.1: the owner found the part buttons too small with text cut off, so the panel is 680 px wide, part buttons use
 `_partButton`/`_partButtonOn` (12 pt, more padding), and each row's height is the tallest label's `CalcHeight` + 6.
+0.7.2: the owner wanted every button the same size, so parts always use 4 columns (fewer options leave gaps) and one
+height for all part buttons (`PartButtonHeight`: tallest label in the whole catalog at that width, cached per width).
+Builds are 5 equal buttons in the part style, 34 px tall; `_button` is 12 pt with more padding.
 
 ## Owner's preferences
 
