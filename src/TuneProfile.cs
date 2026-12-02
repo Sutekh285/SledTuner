@@ -21,6 +21,9 @@ namespace SledTuner
         public float StockRpm;
         /// <summary>Horsepower from the Extra power slider, on top of parts.</summary>
         public float ExtraHp;
+        /// <summary>Clutch sliders, on top of clutch parts: grab point in rpm (negative = sooner), rev climb in percent,
+        /// light-throttle pull in percentage points.</summary>
+        public float ClutchEngage, ClutchHookup, ClutchFeather;
         /// <summary>Fitted part name per category. Missing = stock.</summary>
         public readonly Dictionary<string, string> Parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -41,6 +44,7 @@ namespace SledTuner
             foreach (var c in Categories.All) Mult[c] = 1f;
             WeightMult = 1f;
             ExtraHp = 0f;
+            ClutchEngage = ClutchHookup = ClutchFeather = 0f;
             Overrides.Clear();
             Parts.Clear();
         }
@@ -62,6 +66,9 @@ namespace SledTuner
             lines.Add("StockHp=" + StockHp.ToString("0.#", Inv));
             lines.Add("StockRpm=" + StockRpm.ToString("0", Inv));
             lines.Add("ExtraHp=" + ExtraHp.ToString("0.#", Inv));
+            lines.Add("ClutchEngage=" + ClutchEngage.ToString("0", Inv));
+            lines.Add("ClutchHookup=" + ClutchHookup.ToString("0", Inv));
+            lines.Add("ClutchFeather=" + ClutchFeather.ToString("0", Inv));
             foreach (var c in Categories.All)
                 if (c != StatCategory.Power)
                     lines.Add(c + "=" + Get(c).ToString("0.###", Inv));
@@ -102,6 +109,9 @@ namespace SledTuner
                 else if (key == "StockHp") p.StockHp = val;
                 else if (key == "StockRpm") p.StockRpm = val;
                 else if (key == "ExtraHp") p.ExtraHp = val;
+                else if (key == "ClutchEngage") p.ClutchEngage = val;
+                else if (key == "ClutchHookup") p.ClutchHookup = val;
+                else if (key == "ClutchFeather") p.ClutchFeather = val;
                 else
                 {
                     try { p.Mult[(StatCategory)Enum.Parse(typeof(StatCategory), key)] = val; }

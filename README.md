@@ -13,6 +13,15 @@ A single-player tuning panel for your sled. Press **F8** in game.
 
 **Sliders**: grip, steering, suspension, top speed/RPM and weight. Part bonuses stack on top of these. The **Advanced** section gives any single value its own slider.
 
+**Clutch** (on the Sliders tab, and the clutch kits on the Parts tab):
+- **Engagement**: the RPM where the clutch starts to grab and where it's fully locked. Lower = power reaches the track sooner.
+- **Hook-up**: how fast the revs climb into that range, for a snappier launch.
+- **Light-throttle pull**: how much drive you get when feathering the throttle (stock is 20% on the sleds tested).
+
+In Sledders, engine power doesn't rise with RPM and every engine revs to 8500 at full throttle, so grabbing *sooner* is
+what helps (unlike a real sled, where you'd set engagement near peak power). Clutch kits: Sport grabs 300 rpm sooner
+(+15% hook-up), Mountain 500 sooner (+20% hook-up, +10% light-throttle pull, for deep snow), Race 700 sooner (+40% hook-up).
+
 **What's changing**: every value the mod edits on the sled, e.g. `EngineController.maxTorque: 450 → 580 x1.29 (+29%)`.
 
 **Timer & gauge**: best and recent times, km/h or mph, and the boost gauge settings.
@@ -71,7 +80,8 @@ Track    | Deep Powder Track        | grip=12, kg=2
 
 Effects: `hp`, `rpm`, `kg`, `grip`, `steer`, `susp`, `speed` (the last four are percent). Sound: `turbo=1` (turbo sounds)
 or `turbo=2` (big turbo sounds), and `loud=` (engine volume in percent, negative for quieter). Fuel: `tank=` and `fuel=`
-(percent). A line like `[Engine]` starts a section; categories without one are sorted into Engine, Handling or Fuel by name. Delete the file to get the default list back.
+(percent). Clutch: `engage=` (rpm the clutch grabs at, negative = sooner), `hookup=` (percent faster rev climb) and
+`feather=` (percentage points more pull at light throttle). A line like `[Engine]` starts a section; categories without one are sorted into Engine, Handling or Fuel by name. Delete the file to get the default list back.
 
 ## How it finds the stats
 

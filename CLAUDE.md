@@ -50,6 +50,7 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   showed before 0.6.5; it now uses the corner spot. Log: "Boost gauge: on screen above the RPM gauge ..." or
   "... RPM gauge is hidden/off screen ..., so the boost bar is in the bottom-right corner instead."
 - `src/BoostGauge.cs`: the mod's own round boost gauge (fallback; dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
+- `src/ClutchTuner.cs`: the clutch band, rev climb and light-throttle drive on `SnowmobileController` (0.6.7; see Clutch below).
 - `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
 - `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY,
   GaugeHud, GaugeSize, HudGaugeX/Y = screen-pixel offset of the HUD-style gauge from the game's RPM gauge).
@@ -89,8 +90,36 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   `lugHeight`, `coefficientOfFriction`, and `SnowmobileStats snowmobileStats` (power/climbing/agility, used for UI).
   The mod **reads** it but does **not** modify it (the game copies values from it at spawn, so editing it risks double-boosting).
 - **Rev limiter:** a private runtime float on `SnowmobileControllerBase` that equals `maxRpm` at spawn
-  (currently `EMEAKLJFBBN`). `StatScanner.FindMirrors` finds it **by value**, not by name. Raising it lets RPM go
-  past stock. Confirmed working: 8250 → 8850 with +600 rpm of parts.
+  (currently `EMEAKLJFBBN`). `StatScanner.FindMirrors` finds it **by value**, not by name. **It only caps the RPM the
+  HUD shows** (`get_RpmForSpeedoMeter` = Clamp(rpm, 0, limiter), `get_MaxDisplayRpm`); physics never reads it. The real
+  engine RPM always heads for a hard-coded 8500 at full throttle (see Clutch below), so raising the limiter lets the
+  gauge show up to 8500 and no further (timer runs all peaked at 8500 rpm). Higher RPM doesn't add power.
+- **Clutch and RPM (read from `SnowmobileController.UpdateSimulation` IL, 2026-12-01):**
+  - `t = throttle ^ throttleExponent`.
+  - Target RPM = 1100 (idle) when t = 0, otherwise `Lerp(clutchRpmMax, 8500, t)`. 8500 is a constant in the code.
+  - Current RPM (`ABOLHJGEOPL`) moves toward the target each step by `Lerp(rpm, target, rpmSensitivity)` going up,
+    `rpmSensitivityDown` going down.
+  - Drive sent to the track = `Lerp(minThrottleOnClutchEngagement, 1, t) x InverseLerp(clutchRpmMin, clutchRpmMax, rpm)`,
+    passed to `MeshInterpretter.Simulate` along with `power`. So the clutch only matters while RPM climbs from
+    `clutchRpmMin` (starts to grab) to `clutchRpmMax` (fully engaged); above that RPM changes nothing physical.
+  - Code defaults (constructor): `clutchRpmMin` 3800, `clutchRpmMax` 4300, `minThrottleOnClutchEngagement` 0.1.
+    Per-sled prefabs may override them (check a field dump).
+  - So in this game **lower or narrower engagement = sooner, harder hook-up**; higher engagement only delays drive,
+    since power doesn't depend on RPM. `rpmSensitivity` decides how fast revs climb into the band (snappier launch).
+    `minThrottleOnClutchEngagement` sets drive at light throttle (feathering/part-throttle pull).
+  - Today the mod scales `clutchRpmMin/Max` up with RPM parts (TopSpeed category), which slightly delays engagement,
+    and `rpmSensitivity` is excluded as a gauge/sound value. Clutch kits' real effect is only via the speed caps.
+  - **Clutch tuning (0.6.7, `src/ClutchTuner.cs`):** `clutchRpmMin/Max` are excluded from the scanner (ExcludeNames),
+    so RPM parts no longer move them. Part effects `engage=` (moves the whole band; clamped to grab >= 1500 rpm and a
+    band >= 100 rpm), `hookup=` (% on rpmSensitivity, clamped <= 0.95) and `feather=` (percentage points on
+    minThrottleOnClutchEngagement), plus Engagement / Hook-up / Light-throttle sliders on the Sliders tab (profile keys
+    ClutchEngage/ClutchHookup/ClutchFeather), stacked on the parts. Kits: Sport engage -300 hookup 15; Mountain -500,
+    hookup 20, feather 10; Race -700, hookup 40 (they keep their rpm= for the speed caps). Old default clutch lines in
+    parts.cfg are rewritten by `UpdateOldDefaults`. Restored with everything else on F9 stock / sled change. Logs
+    "Clutch: grabs at ..." on attach, and the build line gains "clutch 3800-4300 -> 3300-3800 rpm, rev climb x1.25, ...".
+    Untested in game: stock rpmSensitivity per sled is unknown (logged on attach); check feel and the log.
+    RPM past 8500 would need a Harmony patch of the constant and is only cosmetic (sound/gauge).
+  - `MeshInterpretter.drivetrainMinSpeed/MaxSpeed1/MaxSpeed2` are the real speed caps (what RPM parts actually raise).
 - **Power:** `MeshInterpretter.power` (≈113k–142k) is the drive force and is what the mod scales.
   The game multiplies it by `powerEfficiency`, so **`efficiency` is excluded** (scaling both double-counted power).
 - **Top speed / RPM category:** the rev limiter, `drivetrainMaxSpeed1/2` (speed caps), and `clutchRpmMin/Max`.
@@ -142,7 +171,10 @@ expected so far: the only non-turbo sleds tried were Twin700, Kitty858 and Tripl
 the game's banks; the stock-turbo ETEC/Patriot sleds already have their own. Owner found the turbos too strong, so 0.6.6
 lowers Upgraded Turbo 70 -> 50 hp and Big Turbo Kit 85 -> 70 hp (parts.cfg lines still at the old defaults are
 rewritten on load by `UpdateOldTurboPower`; edited lines are left alone).
-Still to do: check the 0.6.6 bar without its panel and the turbo power in game.
+0.6.6 confirmed by the owner in game: turbo power "good", boost gauge "good".
+0.6.7 clutch tuning confirmed by the owner in game ("the new clutching felt good"), no errors in the log. Stock values
+logged on PRO RMK 165 and HCR 858 154: clutch 3800-4300 rpm, rpmSensitivity 0.03, minThrottleOnClutchEngagement 0.20
+(not the constructor's 0.1: the prefab sets 0.2). Old clutch-kit lines in parts.cfg were rewritten on load as intended.
 This PC has Sledders on E:, set in an untracked `Directory.Build.props` (ignored via `.git/info/exclude`).
 
 ## Earlier checklist: home PC (has audio), build 0.6.3

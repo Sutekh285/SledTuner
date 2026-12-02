@@ -104,6 +104,8 @@ namespace SledTuner
         static readonly HashSet<string> ExcludeNames = new HashSet<string>
         {
             "frictionforce", "snowfrictionfactor",
+            // The clutch band is tuned on its own (ClutchTuner); scaling it with RPM only delayed engagement.
+            "clutchrpmmin", "clutchrpmmax",
         };
 
         // Scripts whose names contain these belong to the rider, sound, UI or cosmetics, not the sled's physics.

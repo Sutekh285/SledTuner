@@ -16,6 +16,9 @@ namespace SledTuner
         public float LoudPct;
         /// <summary>Fuel: FuelPct = how much more fuel the engine burns, TankPct = how much bigger the tank is (percent).</summary>
         public float FuelPct, TankPct;
+        /// <summary>Clutch: Engage = rpm the grab point moves (negative = sooner), HookupPct = faster rev climb,
+        /// FeatherPct = percentage points more drive at light throttle.</summary>
+        public float Engage, HookupPct, FeatherPct;
         public bool IsStock;
 
         /// <summary>"Lightweight Single Pipe (+8 hp, -4 kg)"</summary>
@@ -35,6 +38,10 @@ namespace SledTuner
             if (SteerPct != 0) bits.Add("steer " + Signed(SteerPct) + "%");
             if (SuspPct != 0) bits.Add("susp " + Signed(SuspPct) + "%");
             if (SpeedPct != 0) bits.Add("rpm/speed " + Signed(SpeedPct) + "%");
+            if (Engage < 0) bits.Add("grabs " + Signed(-Engage).TrimStart('+') + " rpm sooner");
+            else if (Engage > 0) bits.Add("grabs " + Signed(Engage).TrimStart('+') + " rpm later");
+            if (HookupPct != 0) bits.Add("hook-up " + Signed(HookupPct) + "%");
+            if (FeatherPct != 0) bits.Add("light-throttle pull " + Signed(FeatherPct) + "%");
             if (TankPct != 0) bits.Add("tank " + Signed(TankPct) + "%");
             if (FuelPct != 0) bits.Add("fuel use " + Signed(FuelPct) + "%");
             if (Turbo >= 2) bits.Add("big turbo sound");
@@ -62,6 +69,7 @@ namespace SledTuner
     public struct PartTotals
     {
         public float Hp, Rpm, Kg, GripPct, SteerPct, SuspPct, SpeedPct, LoudPct, FuelPct, TankPct;
+        public float Engage, HookupPct, FeatherPct;
         public int Turbo;
 
         public void Add(Part p)
@@ -69,6 +77,7 @@ namespace SledTuner
             Hp += p.Hp; Rpm += p.Rpm; Kg += p.Kg; GripPct += p.GripPct;
             SteerPct += p.SteerPct; SuspPct += p.SuspPct; SpeedPct += p.SpeedPct;
             LoudPct += p.LoudPct; FuelPct += p.FuelPct; TankPct += p.TankPct;
+            Engage += p.Engage; HookupPct += p.HookupPct; FeatherPct += p.FeatherPct;
             if (p.Turbo > Turbo) Turbo = p.Turbo;
         }
     }
@@ -85,6 +94,8 @@ namespace SledTuner
 # Effects:  hp=  rpm=  kg=  grip=  steer=  susp=  speed=   (grip/steer/susp/speed are percent)
 # Sound:    turbo=1 (turbo sounds) or turbo=2 (big turbo sounds),  loud=  (engine volume, percent; negative = quieter)
 # Fuel:     tank=  (bigger tank, percent)   fuel=  (burns more fuel, percent)
+# Clutch:   engage=  (rpm the clutch grabs at; negative = sooner)   hookup=  (revs climb faster, percent)
+#           feather=  (more pull at light throttle, percentage points)
 # A line like [Engine] starts a section on the Parts tab. Every category automatically gets a 'Stock' option first.
 
 [Engine]
@@ -102,9 +113,9 @@ Intake   | Ram Air Intake             | hp=4, kg=-1
 Reeds    | Carbon Fiber Reeds         | hp=4, rpm=100
 Reeds    | Performance Reed Cage      | hp=3
 
-Clutch   | Sport Clutch Kit           | rpm=150
-Clutch   | Mountain Clutch Kit        | rpm=200, grip=1
-Clutch   | Race Clutch Kit            | rpm=300
+Clutch   | Sport Clutch Kit           | rpm=150, engage=-300, hookup=15
+Clutch   | Mountain Clutch Kit        | rpm=200, grip=1, engage=-500, hookup=20, feather=10
+Clutch   | Race Clutch Kit            | rpm=300, engage=-700, hookup=40
 
 [Handling]
 Track    | Deep Powder Track          | grip=12, kg=2
@@ -152,7 +163,7 @@ Fuel Tank | Long Range Tank           | tank=50, kg=10
             try
             {
                 if (!File.Exists(path)) File.WriteAllText(path, DefaultFile);
-                UpdateOldTurboPower(path, warn);
+                UpdateOldDefaults(path, warn);
                 var cats = Parse(File.ReadAllLines(path), warn);
                 // parts.cfg files from before 0.5.0 have no fuel tanks; add them once.
                 if (!cats.Any(c => c.Name.Equals("Fuel Tank", StringComparison.OrdinalIgnoreCase)))
@@ -170,15 +181,19 @@ Fuel Tank | Long Range Tank           | tank=50, kg=10
         }
 
         /// <summary>
-        /// 0.6.6 lowered the turbos (Upgraded 70 -> 50 hp, Big 85 -> 70 hp). parts.cfg files still holding the old
-        /// default lines get the new numbers; lines the player has edited are left alone.
+        /// Default parts that changed: 0.6.6 lowered the turbos (Upgraded 70 -> 50 hp, Big 85 -> 70 hp) and 0.6.7 gave
+        /// the clutch kits real clutch effects. parts.cfg files still holding an old default line get the new one;
+        /// lines the player has edited are left alone.
         /// </summary>
-        static void UpdateOldTurboPower(string path, Action<string> warn)
+        static void UpdateOldDefaults(string path, Action<string> warn)
         {
             var old = new[]
             {
                 new[] { "Upgraded Turbo", "hp=70, kg=12, turbo=1, fuel=15", "hp=50, kg=12, turbo=1, fuel=15" },
                 new[] { "Big Turbo Kit", "hp=85, kg=14, turbo=2, fuel=25", "hp=70, kg=14, turbo=2, fuel=25" },
+                new[] { "Sport Clutch Kit", "rpm=150", "rpm=150, engage=-300, hookup=15" },
+                new[] { "Mountain Clutch Kit", "rpm=200, grip=1", "rpm=200, grip=1, engage=-500, hookup=20, feather=10" },
+                new[] { "Race Clutch Kit", "rpm=300", "rpm=300, engage=-700, hookup=40" },
             };
             var lines = File.ReadAllLines(path);
             bool changed = false;
@@ -191,7 +206,7 @@ Fuel Tank | Long Range Tank           | tank=50, kg=10
                     if (cols[1].Trim() != o[0] || cols[2].Trim() != o[1]) continue;
                     lines[i] = cols[0] + "|" + cols[1] + "| " + o[2];
                     changed = true;
-                    warn("parts.cfg: " + o[0] + " power updated to the new default (" + o[2] + ").");
+                    warn("parts.cfg: " + o[0] + " updated to the new default (" + o[2] + ").");
                 }
             }
             if (changed) File.WriteAllLines(path, lines);
@@ -252,6 +267,9 @@ Fuel Tank | Long Range Tank           | tank=50, kg=10
                             case "loud": part.LoudPct = v; break;
                             case "fuel": part.FuelPct = v; break;
                             case "tank": part.TankPct = v; break;
+                            case "engage": part.Engage = v; break;
+                            case "hookup": part.HookupPct = v; break;
+                            case "feather": part.FeatherPct = v; break;
                             default: warn("parts.cfg line " + (i + 1) + ": unknown effect '" + kv[0].Trim() + "'"); break;
                         }
                     }

@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.6", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.7", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -58,6 +58,7 @@ namespace SledTuner
         readonly PerfTimer _timer = new PerfTimer();
         readonly BoostGauge _gauge = new BoostGauge();
         BrandGauge _brand;
+        readonly ClutchTuner _clutch = new ClutchTuner();
         bool _timerOn = true, _gaugeOn = true, _gaugeHud = true;
         float _gaugeScale = 1f; // size slider, 0.5-1.5
 
@@ -346,6 +347,7 @@ namespace SledTuner
                 _profile.StockRpm = _vehicle != null && _vehicle.MaxRpm > 0f ? _vehicle.MaxRpm : PartsCatalog.GuessStockRpm(_sledName);
             _audio.Attach(root, _vehicle);
             FindFuel(root);
+            LoggerInstance.Msg(_clutch.Attach(root));
             ApplyAll();
 
             _status = _stats.Count > 0
@@ -359,6 +361,7 @@ namespace SledTuner
             // Put shared preset assets back to stock so a sled spawned later starts clean.
             RestoreAll();
             _audio.Detach();
+            _clutch.Detach();
             _fuelCtrl = null;
             _fuelUsage = _fuelEnabled = null;
             _stockMode = false; // the next sled starts with its build on
@@ -381,6 +384,7 @@ namespace SledTuner
             foreach (var s in _stats)
                 if (s.Alive) s.Set(s.Original * EffectiveMult(s, t));
             _sledBody.mass = TunedMass(t);
+            _clutch.Apply(t.Engage + _profile.ClutchEngage, t.HookupPct + _profile.ClutchHookup, t.FeatherPct + _profile.ClutchFeather);
             LogBuild(t);
             SetFuel(FuelMult(t));
             if (_soundOn) _audio.Apply(t.Turbo, t.LoudPct);
@@ -395,7 +399,8 @@ namespace SledTuner
             var fitted = _catalog.Select(FittedPart).Where(p => !p.IsStock).Select(p => p.Name).ToArray();
             string line = "Build on " + _sledName + ": " + StockHp.ToString("0", Inv) + " -> " + TunedHp(t).ToString("0", Inv) + " hp, " +
                           StockRpm.ToString("0", Inv) + " -> " + TunedRpm(t).ToString("0", Inv) + " rpm, " +
-                          _originalMass.ToString("0", Inv) + " -> " + TunedMass(t).ToString("0", Inv) + " kg; parts: " +
+                          _originalMass.ToString("0", Inv) + " -> " + TunedMass(t).ToString("0", Inv) + " kg, " +
+                          _clutch.Summary() + "; parts: " +
                           (fitted.Length > 0 ? string.Join(", ", fitted) : "all stock");
             if (line == _lastBuildLog) { _pendingBuildLog = null; return; }
             // While a slider is being dragged, wait and log only the value it's let go at.
@@ -423,6 +428,7 @@ namespace SledTuner
             foreach (var s in _stats)
                 if (s.Alive) s.Set(s.Original);
             if (_sledBody != null) _sledBody.mass = _originalMass;
+            _clutch.Restore();
             SetFuel(1f);
             _audio.Restore();
         }
@@ -964,6 +970,8 @@ namespace SledTuner
                             TunedMass(t).ToString("0", Inv) + " kg with parts</color></size>";
             if (MultSlider(wLabel, ref w, 0.5f, 1.5f)) { _profile.WeightMult = w; Changed(); }
 
+            DrawClutchSliders(t);
+
             _keepApplied = GUILayout.Toggle(_keepApplied, " Keep re-applying every second (in case the game resets values)");
             bool sound = GUILayout.Toggle(_soundOn, " Part sounds (turbo sounds, louder or quieter exhaust)");
             if (sound != _soundOn) { _soundOn = sound; SaveSettings(); Changed(); }
@@ -977,9 +985,74 @@ namespace SledTuner
             if (_showAdvanced) DrawAdvanced(t);
         }
 
+        /// <summary>Clutch sliders. They add to the clutch parts' effects (see ClutchTuner for what the game does).</summary>
+        void DrawClutchSliders(PartTotals t)
+        {
+            GUILayout.Space(6);
+            GUILayout.Label("<color=#FFED1A><b>CLUTCH</b></color>", _rich);
+            if (!_clutch.Found)
+            {
+                GUILayout.Label("<color=#888888>The clutch wasn't found on this sled, so these do nothing.</color>", _small);
+                return;
+            }
+            GUILayout.Label("<color=#AAAAAA>Now: grabs at " + _clutch.Min.ToString("0", Inv) + " rpm, locked at " +
+                            _clutch.Max.ToString("0", Inv) + " rpm (stock " + _clutch.StockMin.ToString("0", Inv) + "-" +
+                            _clutch.StockMax.ToString("0", Inv) + "). Grabbing sooner and faster-climbing revs put power down sooner; " +
+                            "power doesn't rise with RPM in this game.</color>", _small);
+
+            float e = _profile.ClutchEngage;
+            if (ValueSlider("Engagement\n<size=10><color=#AAAAAA>parts " + Signed0(t.Engage) + " rpm</color></size>",
+                            ref e, -1500f, 1500f, 50f, Signed0(e) + " rpm")) { _profile.ClutchEngage = e; Changed(); }
+            if (_clutch.HasSens && _clutch.StockSens > 0f)
+            {
+                float h = _profile.ClutchHookup;
+                if (ValueSlider("Hook-up (rev climb)\n<size=10><color=#AAAAAA>parts " + Signed0(t.HookupPct) + "%</color></size>",
+                                ref h, -50f, 200f, 5f, Signed0(h) + "%")) { _profile.ClutchHookup = h; Changed(); }
+            }
+            if (_clutch.HasFeather)
+            {
+                float f = _profile.ClutchFeather;
+                if (ValueSlider("Light-throttle pull\n<size=10><color=#AAAAAA>parts " + Signed0(t.FeatherPct) + "%, now " +
+                                Mathf.RoundToInt(_clutch.Feather * 100f) + "%</color></size>",
+                                ref f, -10f, 60f, 5f, Signed0(f) + "%")) { _profile.ClutchFeather = f; Changed(); }
+            }
+        }
+
+        static string Signed0(float v) { return (v > 0f ? "+" : "") + v.ToString("0", Inv); }
+
+        /// <summary>A slider for a plain number, snapped to step, with a 0 button.</summary>
+        bool ValueSlider(string label, ref float value, float min, float max, float step, string shown)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, _rich, GUILayout.Width(170));
+            GUILayout.BeginVertical();
+            GUILayout.Space(8);
+            float nv = GUILayout.HorizontalSlider(value, min, max, GUILayout.ExpandWidth(true));
+            GUILayout.EndVertical();
+            nv = Mathf.Round(nv / step) * step;
+            GUILayout.Label("<b>" + shown + "</b>", _rich, GUILayout.Width(110));
+            if (GUILayout.Button("0", _button, GUILayout.Width(32))) nv = 0f;
+            GUILayout.EndHorizontal();
+
+            if (Math.Abs(nv - value) > 0.0001f) { value = nv; return true; }
+            return false;
+        }
+
         void DrawChanges(PartTotals t)
         {
             bool any = false;
+            if (_clutch.Changed && !_stockMode)
+            {
+                any = true;
+                GUILayout.Label("<color=#FFED1A>Clutch</color>  SnowmobileController.clutchRpmMin / Max:  " + Num(_clutch.StockMin) + "-" +
+                                Num(_clutch.StockMax) + " → <b>" + Num(_clutch.Min) + "-" + Num(_clutch.Max) + "</b> rpm", _small);
+                if (Math.Abs(_clutch.Sens - _clutch.StockSens) > 1e-5f && _clutch.StockSens > 0f)
+                    GUILayout.Label("<color=#FFED1A>Clutch</color>  SnowmobileController.rpmSensitivity:  " + Num(_clutch.StockSens) +
+                                    " → <b>" + Num(_clutch.Sens) + "</b>  " + Pct(_clutch.Sens / _clutch.StockSens), _small);
+                if (Math.Abs(_clutch.Feather - _clutch.StockFeather) > 1e-4f)
+                    GUILayout.Label("<color=#FFED1A>Clutch</color>  SnowmobileController.minThrottleOnClutchEngagement:  " +
+                                    Num(_clutch.StockFeather) + " → <b>" + Num(_clutch.Feather) + "</b>", _small);
+            }
             foreach (var c in Categories.All)
             {
                 foreach (var s in _stats.Where(x => x.Category == c))
