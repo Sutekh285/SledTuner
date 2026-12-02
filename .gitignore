@@ -2,3 +2,6 @@ bin/
 obj/
 .vs/
 *.user
+
+# Claude history lives in the private SledTuner-notes repo
+claude-history/
