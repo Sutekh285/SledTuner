@@ -40,8 +40,6 @@ namespace SledTuner
         Shape _shape = Shape.Arc;
         float _a0 = -135f, _a1 = 135f; // arc start and end, degrees clockwise from straight up
         int _steps;                    // segments (0 = smooth)
-        float _radius = 0.42f;         // arc radius as a fraction of the gauge size
-        bool _barVertical;
         Color _fill = Color.white, _track = new Color(1f, 1f, 1f, 0.18f), _text = Color.white;
 
         // Placement, in screen pixels.
@@ -49,7 +47,7 @@ namespace SledTuner
         bool _visible;
 
         Texture2D _px;
-        GUIStyle _num, _unit;
+        GUIStyle _num, _label;
         int _numSize = -1;
 
         public bool Broken { get; private set; }
@@ -57,7 +55,9 @@ namespace SledTuner
         /// <summary>True while the game's HUD has an RPM gauge to follow (otherwise the mod draws its plain gauge).</summary>
         public bool UsingHud { get { return !Broken && _src != null && _src; } }
         public string Brand { get; private set; } = "";
-        public string StyleName { get { return _shape == Shape.Needle ? "needle" : _shape == Shape.Bar ? "bar" : _steps > 0 ? "segmented arc" : "arc"; } }
+        public string StyleName { get { return "LED bar"; } }
+        /// <summary>The shape of the game's RPM gauge (for the log; the mod always draws an LED bar).</summary>
+        string GameShape { get { return _shape == Shape.Needle ? "needle" : _shape == Shape.Bar ? "bar" : _steps > 0 ? "segmented arc" : "arc"; } }
 
         /// <summary>Size relative to the game's RPM gauge (1 = same size).</summary>
         public float Scale = 0.75f;
@@ -96,21 +96,63 @@ namespace SledTuner
             if (src == null || !src) { _src = null; return false; }
             if (src != _src) ReadStyle(src);
 
-            // Hidden whenever the game hides its gauge (menus, fuel-only HUD, photo mode, ...).
-            _visible = _src.gameObject.activeInHierarchy;
-            if (!_visible) return false;
+            // Hidden whenever the game hides its whole HUD (menus, photo mode, ...).
+            var hudGo = (_hud as Component)?.gameObject;
+            bool hudOn = hudGo != null && hudGo.activeInHierarchy && (_canvas == null || (_canvas.enabled && _canvas.gameObject.activeInHierarchy));
+            _visible = hudOn;
+            if (!hudOn) return false;
 
-            var cam = _canvas == null || _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
-            _srcScreen = ScreenRect((RectTransform)_src.transform, cam);
+            // If the HUD shows but its RPM gauge doesn't (hidden or off screen), the bar goes in its own corner spot.
+            Rect rpm = Rect.zero;
+            bool follow = _src.gameObject.activeInHierarchy;
+            if (follow)
+            {
+                var cam = _canvas == null || _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+                rpm = ScreenRect((RectTransform)_src.transform, cam);
+                follow = rpm.width >= 20f && rpm.height >= 20f && rpm.xMax > 0f && rpm.x < Screen.width && rpm.yMax > 0f && rpm.y < Screen.height;
+            }
+            ReportPlacement(follow, rpm);
+            if (!follow)
+            {
+                float fw = Screen.height * 0.22f * (Scale / 0.75f), fh = fw * 0.33f;
+                if (float.IsNaN(_freeX)) { _freeX = Screen.width - fw - 40f; _freeY = Screen.height * 0.62f; }
+                _screenRect = new Rect(_freeX, _freeY, fw, fh);
+                return true;
+            }
+            _srcScreen = rpm;
+            // LED bar: about as wide as the RPM gauge at the default size, a third as tall as it is wide.
+            float w = _srcScreen.width * Scale * 1.3f, h = w * 0.33f;
             if (float.IsNaN(OffX) || float.IsNaN(OffY))
             {
                 // Default: just above the game's RPM gauge (screen y points up).
                 OffX = 0f;
-                OffY = _srcScreen.height * (0.5f + Scale * 0.5f) + 8f;
+                OffY = _srcScreen.height * 0.5f + h * 0.5f + 8f;
             }
-            float w = _srcScreen.width * Scale, h = _srcScreen.height * Scale;
             _screenRect = new Rect(_srcScreen.center.x + OffX - w / 2f, _srcScreen.center.y - OffY - h / 2f, w, h);
             return true;
+        }
+
+        // Corner spot used when the game's RPM gauge isn't on screen (GUI coordinates; NaN = default).
+        float _freeX = float.NaN, _freeY = float.NaN;
+        bool _following;
+        int _placementLogged = -1; // 0 = logged corner, 1 = logged following, -1 = nothing yet for this gauge
+
+        /// <summary>Logs once per sled whether the bar follows the RPM gauge or sits in its corner spot, and why.</summary>
+        void ReportPlacement(bool follow, Rect src)
+        {
+            _following = follow;
+            int state = follow ? 1 : 0;
+            if (state == _placementLogged) return;
+            _placementLogged = state;
+            string brand = Brand == "" ? "default" : Brand;
+            if (follow)
+                _msg("Boost gauge: on screen above the RPM gauge (" + brand + ", RPM gauge at " + src.x.ToString("0", Inv) + "," +
+                     src.y.ToString("0", Inv) + " size " + src.width.ToString("0", Inv) + "x" + src.height.ToString("0", Inv) + ").");
+            else
+                _msg("Boost gauge: the " + brand + " HUD's RPM gauge is " + (_src.gameObject.activeInHierarchy
+                     ? "off screen or too small (" + src.x.ToString("0", Inv) + "," + src.y.ToString("0", Inv) + " size " +
+                       src.width.ToString("0", Inv) + "x" + src.height.ToString("0", Inv) + ")"
+                     : "hidden") + ", so the boost bar is in the bottom-right corner instead.");
         }
 
         bool Resolve()
@@ -131,6 +173,7 @@ namespace SledTuner
         void ReadStyle(Component src)
         {
             _src = src;
+            _placementLogged = -1;
             _canvas = src.GetComponentInParent<Canvas>();
             Brand = ReadBrand();
 
@@ -172,7 +215,7 @@ namespace SledTuner
 
             // Shape and arc from the fill image's settings.
             _shape = needle && fillImg == null ? Shape.Needle : Shape.Arc;
-            _a0 = -135f; _a1 = 135f; _radius = 0.42f;
+            _a0 = -135f; _a1 = 135f;
             if (fillImg != null && method == "Radial360")
             {
                 int origin = Convert.ToInt32(Prop(fillImg, "fillOrigin") ?? 0);
@@ -182,22 +225,17 @@ namespace SledTuner
                 _a0 = baseA + dir * zero * 360f;
                 _a1 = baseA + dir * full * 360f;
                 if (Mathf.Abs(_a1 - _a0) < 30f) { _a0 = -135f; _a1 = 135f; }
-                var fr = ((RectTransform)fillImg.transform).rect;
-                var sr = ((RectTransform)src.transform).rect;
-                if (sr.width > 1f && sr.height > 1f)
-                    _radius = Mathf.Clamp(Mathf.Min(fr.width / sr.width, fr.height / sr.height) * 0.5f * 0.88f, 0.28f, 0.47f);
             }
             else if (fillImg != null && (method == "Horizontal" || method == "Vertical"))
             {
                 _shape = Shape.Bar;
-                _barVertical = method == "Vertical";
             }
 
             _numSize = -1;
             _msg("Boost gauge: following the game's RPM gauge '" + src.name + "' (brand " + (Brand == "" ? "default" : Brand) +
-                 ", style " + StyleName + ", fill " + method + " " + Hex(_fill) + ", track " + Hex(_track) + ", text " + Hex(_text) +
+                 ", style " + GameShape + ", fill " + method + " " + Hex(_fill) + ", track " + Hex(_track) + ", text " + Hex(_text) +
                  ", arc " + _a0.ToString("0", Inv) + " to " + _a1.ToString("0", Inv) + ", steps " + _steps +
-                 ", canvas " + (_canvas != null ? _canvas.renderMode.ToString() : "none") + ")");
+                 ", canvas " + (_canvas != null ? _canvas.renderMode.ToString() : "none") + "), drawn as an LED bar");
         }
 
         static object Get(object o, string field)
@@ -315,7 +353,13 @@ namespace SledTuner
                     var r = _screenRect;
                     var moved = GUI.Window(WindowId, r, id => GUI.DragWindow(), "", GUIStyle.none);
                     float dx = moved.x - r.x, dy = moved.y - r.y;
-                    if (dx != 0f || dy != 0f)
+                    if ((dx != 0f || dy != 0f) && !_following)
+                    {
+                        // Corner spot: moves for this session only.
+                        _freeX += dx; _freeY += dy;
+                        _screenRect.x += dx; _screenRect.y += dy;
+                    }
+                    else if (dx != 0f || dy != 0f)
                     {
                         OffX += dx; OffY -= dy; // screen y points up
                         _screenRect.x += dx; _screenRect.y += dy;
@@ -326,87 +370,47 @@ namespace SledTuner
             catch (Exception ex) { Fail("draw", ex); }
         }
 
+        const int Leds = 10, RedLeds = 2; // the last two segments are the red zone
+        static readonly Color Shadow = new Color(0f, 0f, 0f, 0.55f),
+                              RedOn = new Color(0.89f, 0.22f, 0.16f), RedOff = new Color(0.29f, 0.11f, 0.09f);
+
+        /// <summary>
+        /// The LED bar (style C): "BOOST" and the psi value on top and a row of segments that
+        /// light up with boost, in the colours read from the sled's RPM gauge.
+        /// </summary>
         void Face(Rect r)
         {
             Ensure(r);
             float frac = Mathf.Clamp01(_shown / _max);
-            float size = Mathf.Min(r.width, r.height);
-            float cx = r.center.x, cy = r.center.y;
             var saved = GUI.color;
 
-            if (_shape == Shape.Bar)
-            {
-                float bw = _barVertical ? size * 0.16f : r.width * 0.86f, bh = _barVertical ? r.height * 0.8f : size * 0.14f;
-                var bar = new Rect(cx - bw / 2f, _barVertical ? cy - bh / 2f : r.yMax - bh - size * 0.08f, bw, bh);
-                Box(bar, _track);
-                if (_barVertical) Box(new Rect(bar.x, bar.yMax - bh * frac, bw, bh * frac), _fill);
-                else Box(new Rect(bar.x, bar.y, bw * frac, bh), _fill);
-                Number(_barVertical ? new Rect(r.x, r.y, r.width, r.height) : new Rect(r.x, r.y, r.width, r.height - bh - size * 0.1f), size);
-                GUI.color = saved;
-                return;
-            }
+            // No background panel (the owner found it ugly); a thin dark shadow under each segment and the text
+            // keeps them readable over snow instead.
+            float sh = Mathf.Max(1f, r.height * 0.025f);
+            float pad = r.height * 0.17f;
+            var head = new Rect(r.x + pad, r.y + r.height * 0.08f, r.width - pad * 2f, r.height * 0.4f);
+            Shadowed(head, "BOOST", _label, _fill);
+            Shadowed(head, _shown.ToString("0.0", Inv) + " psi", _num, _text);
 
-            float rad = size * _radius, thick = Mathf.Max(3f, size * (_shape == Shape.Needle ? 0.025f : 0.09f));
-            int segs = _steps > 0 ? _steps : 60;
-            float gap = _steps > 0 ? 0.22f : 0f; // fraction of each segment left empty
-            float span = _a1 - _a0;
-            for (int i = 0; i < segs; i++)
+            // Unlit segments use the gauge's track colour, or a dim fill when the track is too dark to see.
+            var off = Lum(_track) < 0.1f ? Color.Lerp(_fill, Color.black, 0.72f) : new Color(_track.r, _track.g, _track.b, 1f);
+            float ax = r.x + pad, aw = r.width - pad * 2f, ay = r.y + r.height * 0.54f, ah = r.height * 0.29f;
+            float gap = aw * 0.025f, sw = (aw - gap * (Leds - 1)) / Leds;
+            int lit = Mathf.RoundToInt(frac * Leds);
+            for (int i = 0; i < Leds; i++)
             {
-                float f0 = (float)i / segs, f1 = (float)(i + 1) / segs;
-                bool on = _shape != Shape.Needle && (_steps > 0 ? f1 <= frac + 0.0001f : f0 < frac);
-                float e1 = _steps > 0 ? f1 - gap / segs : (on ? Mathf.Min(f1, frac) : f1);
-                Segment(cx, cy, rad, thick, _a0 + span * f0, _a0 + span * e1, on ? _fill : _track);
-            }
-
-            if (_shape == Shape.Needle)
-            {
-                // Ticks every 5 psi and a needle.
-                for (float v = 0f; v <= _max + 0.01f; v += 5f)
-                    Segment(cx, cy, rad - thick * 2f, thick * 4f, _a0 + span * (v / _max) - 0.8f, _a0 + span * (v / _max) + 0.8f, _text);
-                var m = GUI.matrix;
-                GUIUtility.RotateAroundPivot(_a0 + span * frac, new Vector2(cx, cy));
-                GUI.color = _fill;
-                float len = rad * 0.95f, nw = Mathf.Max(2f, size * 0.025f);
-                GUI.DrawTexture(new Rect(cx - nw / 2f, cy - len, nw, len), _px);
-                GUI.matrix = m;
-                float hub = size * 0.07f;
-                GUI.color = _text;
-                GUI.DrawTexture(new Rect(cx - hub / 2f, cy - hub / 2f, hub, hub), _px);
-                // Number below the hub so the needle doesn't cover it.
-                Number(new Rect(r.x, cy + size * 0.08f, r.width, size * 0.38f), size * 0.8f);
-            }
-            else
-            {
-                Number(new Rect(r.x, cy - size * 0.2f, r.width, size * 0.4f), size);
+                bool red = i >= Leds - RedLeds, on = i < lit;
+                var seg = new Rect(ax + i * (sw + gap), ay, sw, ah);
+                Box(new Rect(seg.x - sh, seg.y - sh, seg.width + sh * 2f, seg.height + sh * 2f), Shadow);
+                Box(seg, on ? (red ? RedOn : _fill) : (red ? RedOff : off));
             }
             GUI.color = saved;
-        }
-
-        void Segment(float cx, float cy, float rad, float thick, float a0, float a1, Color col)
-        {
-            float len = Mathf.Abs(a1 - a0) * Mathf.Deg2Rad * rad + 0.8f;
-            if (len < 0.5f) return;
-            var m = GUI.matrix;
-            GUIUtility.RotateAroundPivot((a0 + a1) / 2f, new Vector2(cx, cy));
-            GUI.color = col;
-            GUI.DrawTexture(new Rect(cx - len / 2f, cy - rad - thick / 2f, len, thick), _px);
-            GUI.matrix = m;
         }
 
         void Box(Rect r, Color c)
         {
             GUI.color = c;
             GUI.DrawTexture(r, _px);
-        }
-
-        /// <summary>The psi number, centred, with "BOOST psi" under it.</summary>
-        void Number(Rect area, float size)
-        {
-            GUI.color = Color.white;
-            float numH = _num.fontSize * 1.25f, unitH = _unit.fontSize * 1.4f;
-            float top = area.center.y - (numH + unitH) / 2f;
-            Shadowed(new Rect(area.x, top, area.width, numH), _shown.ToString("0.0", Inv), _num, _text);
-            Shadowed(new Rect(area.x, top + numH, area.width, unitH), "BOOST psi", _unit, _fill);
         }
 
         static void Shadowed(Rect r, string s, GUIStyle st, Color c)
@@ -428,15 +432,15 @@ namespace SledTuner
                 _px.SetPixel(0, 0, Color.white);
                 _px.Apply();
             }
-            int size = Mathf.RoundToInt(Mathf.Min(r.width, r.height));
+            int size = Mathf.RoundToInt(r.height);
             if (_num != null && size == _numSize) return;
             _numSize = size;
-            float k = _shape == Shape.Needle ? 0.17f : 0.24f;
-            _num = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = Mathf.Clamp(Mathf.RoundToInt(size * k), 10, 64), clipping = TextClipping.Overflow, wordWrap = false };
-            _unit = new GUIStyle(_num) { fontStyle = FontStyle.Normal, fontSize = Mathf.Clamp(Mathf.RoundToInt(size * 0.085f), 9, 22) };
+            // Value on the right, "BOOST" on the left, both in the top row of the bar.
+            _num = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold, fontSize = Mathf.Clamp(Mathf.RoundToInt(size * 0.28f), 10, 40), clipping = TextClipping.Overflow, wordWrap = false };
+            _label = new GUIStyle(_num) { alignment = TextAnchor.MiddleLeft, fontStyle = FontStyle.Normal, fontSize = Mathf.Clamp(Mathf.RoundToInt(size * 0.21f), 9, 30) };
         }
 
-        public void ResetPosition() { OffX = OffY = float.NaN; }
+        public void ResetPosition() { OffX = OffY = float.NaN; _freeX = _freeY = float.NaN; }
 
         void Fail(string where, Exception ex)
         {

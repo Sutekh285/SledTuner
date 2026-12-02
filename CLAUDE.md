@@ -41,6 +41,14 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
   and draws its own IMGUI gauge (arc from rotated quads, centred psi number with shadow) sized and placed relative
   to the RPM gauge's screen rect. It logs "Boost gauge: following the game's RPM gauge ..." with the style and colours.
   Falls back to `BoostGauge` when there's no HUD or anything fails.
+  **0.6.5: drawn as an LED bar (owner picked style C, "LED bar", from the first gauge mockups) instead of the arc.** Still
+  coloured from the RPM gauge (fill = lit segments, track = unlit, or a dim fill if the track is too dark; text colour for
+  the psi value), 10 segments with the last 2 red. 0.6.5 had a dark panel behind it; the owner found that ugly, so 0.6.6
+  draws no background, only a thin dark shadow around each segment and the text. Bar is 1.3x the RPM gauge width x Scale,
+  a third as tall. If the HUD is on but its RPM gauge is hidden or off screen, the bar goes bottom-right (that spot isn't
+  saved). **Ruffian's HUD has no visible RPM gauge** (its 'Rpm' Meter2 is 0x0 on screen), which is why its gauge never
+  showed before 0.6.5; it now uses the corner spot. Log: "Boost gauge: on screen above the RPM gauge ..." or
+  "... RPM gauge is hidden/off screen ..., so the boost bar is in the bottom-right corner instead."
 - `src/BoostGauge.cs`: the mod's own round boost gauge (fallback; dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
 - `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
 - `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY,
@@ -121,7 +129,23 @@ Single-player only. The owner works on it from two PCs (a work PC and a home Ryz
 - Horsepower and RPM gains show in the panel header; show a "not found in game" warning only when a value is missing.
 - Single-player only.
 
-## Next test: home PC (has audio), build 0.6.3
+## Home PC test of 0.6.3 (2026-12-01): passed in the log
+
+No errors. Sleds: PRO RMK 165 (Polaris), HCR 858 154 (Arctic Cat), Summit X 165 (Ski-Doo), Pro Mountain X2 129/156 (Ruffian).
+HUD-style gauge read colours on all four brands (Lynx and Retro untested); all sound calls AK_Success; exhaust volume
+set first time on PRO RMK (no retry needed); F9 timer: PRO RMK 0-50 4.43 s stock vs 2.21 s tuned, HCR 0-60 mph 9.78 vs
+5.75 s; fuel multipliers as expected. Owner reported the Ruffian boost gauge didn't show (fixed in 0.6.5, see BrandGauge).
+0.6.4: build log lines wait until a slider is let go (`GUIUtility.hotControl`), so dragging no longer floods the log.
+Second session (0.6.5): LED bar showed on Polaris, Ski-Doo, Arctic Cat, Retro, and in the corner on Ruffian. Owner:
+handling parts "work great", all audio works, blow-off heard on every sled with a turbo part, but no turbo whistle. That's
+expected so far: the only non-turbo sleds tried were Twin700, Kitty858 and Triple700 engines, which have no whistle in
+the game's banks; the stock-turbo ETEC/Patriot sleds already have their own. Owner found the turbos too strong, so 0.6.6
+lowers Upgraded Turbo 70 -> 50 hp and Big Turbo Kit 85 -> 70 hp (parts.cfg lines still at the old defaults are
+rewritten on load by `UpdateOldTurboPower`; edited lines are left alone).
+Still to do: check the 0.6.6 bar without its panel and the turbo power in game.
+This PC has Sledders on E:, set in an untracked `Directory.Build.props` (ignored via `.git/info/exclude`).
+
+## Earlier checklist: home PC (has audio), build 0.6.3
 
 Set up first: close the game, `git pull`, `dotnet build -c Release` (copies the DLL to Mods). The full conversation from
 the work PC is in `claude-history/` (`restore.ps1` puts it where `claude --resume` finds it; see README). The startup line in

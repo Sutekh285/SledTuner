@@ -93,8 +93,8 @@ Exhaust  | High-Flow Race Pipe        | hp=10, rpm=150, kg=-3, loud=35
 Exhaust  | Slip-On Silencer           | hp=3, kg=-2, loud=-30
 
 Tune / Turbo | Stage 1 ECU Tune       | hp=12, rpm=200, fuel=5
-Tune / Turbo | Upgraded Turbo         | hp=70, kg=12, turbo=1, fuel=15
-Tune / Turbo | Big Turbo Kit          | hp=85, kg=14, turbo=2, fuel=25
+Tune / Turbo | Upgraded Turbo         | hp=50, kg=12, turbo=1, fuel=15
+Tune / Turbo | Big Turbo Kit          | hp=70, kg=14, turbo=2, fuel=25
 
 Intake   | Open Air Intake            | hp=3
 Intake   | Ram Air Intake             | hp=4, kg=-1
@@ -152,6 +152,7 @@ Fuel Tank | Long Range Tank           | tank=50, kg=10
             try
             {
                 if (!File.Exists(path)) File.WriteAllText(path, DefaultFile);
+                UpdateOldTurboPower(path, warn);
                 var cats = Parse(File.ReadAllLines(path), warn);
                 // parts.cfg files from before 0.5.0 have no fuel tanks; add them once.
                 if (!cats.Any(c => c.Name.Equals("Fuel Tank", StringComparison.OrdinalIgnoreCase)))
@@ -166,6 +167,34 @@ Fuel Tank | Long Range Tank           | tank=50, kg=10
                 warn("Could not read parts.cfg, using built-in list: " + ex.Message);
                 return Parse(DefaultFile.Split('\n'), warn);
             }
+        }
+
+        /// <summary>
+        /// 0.6.6 lowered the turbos (Upgraded 70 -> 50 hp, Big 85 -> 70 hp). parts.cfg files still holding the old
+        /// default lines get the new numbers; lines the player has edited are left alone.
+        /// </summary>
+        static void UpdateOldTurboPower(string path, Action<string> warn)
+        {
+            var old = new[]
+            {
+                new[] { "Upgraded Turbo", "hp=70, kg=12, turbo=1, fuel=15", "hp=50, kg=12, turbo=1, fuel=15" },
+                new[] { "Big Turbo Kit", "hp=85, kg=14, turbo=2, fuel=25", "hp=70, kg=14, turbo=2, fuel=25" },
+            };
+            var lines = File.ReadAllLines(path);
+            bool changed = false;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var cols = lines[i].Split('|');
+                if (cols.Length != 3) continue;
+                foreach (var o in old)
+                {
+                    if (cols[1].Trim() != o[0] || cols[2].Trim() != o[1]) continue;
+                    lines[i] = cols[0] + "|" + cols[1] + "| " + o[2];
+                    changed = true;
+                    warn("parts.cfg: " + o[0] + " power updated to the new default (" + o[2] + ").");
+                }
+            }
+            if (changed) File.WriteAllLines(path, lines);
         }
 
         public static List<PartCategory> Parse(string[] lines, Action<string> warn)

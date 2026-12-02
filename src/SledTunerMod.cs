@@ -8,7 +8,7 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.3", "SledTuner")]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", "0.6.6", "SledTuner")]
 [assembly: MelonGame]
 
 namespace SledTuner
@@ -139,6 +139,7 @@ namespace SledTuner
 
         public override void OnGUI()
         {
+            FlushBuildLog();
             var e = Event.current;
             if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F8)
             {
@@ -362,6 +363,7 @@ namespace SledTuner
             _fuelUsage = _fuelEnabled = null;
             _stockMode = false; // the next sled starts with its build on
             _lastBuildLog = null;
+            _pendingBuildLog = null;
             _sledBody = null;
             _vehicle = null;
             _sledName = null;
@@ -395,6 +397,22 @@ namespace SledTuner
                           StockRpm.ToString("0", Inv) + " -> " + TunedRpm(t).ToString("0", Inv) + " rpm, " +
                           _originalMass.ToString("0", Inv) + " -> " + TunedMass(t).ToString("0", Inv) + " kg; parts: " +
                           (fitted.Length > 0 ? string.Join(", ", fitted) : "all stock");
+            if (line == _lastBuildLog) { _pendingBuildLog = null; return; }
+            // While a slider is being dragged, wait and log only the value it's let go at.
+            if (GUIUtility.hotControl != 0) { _pendingBuildLog = line; return; }
+            _pendingBuildLog = null;
+            _lastBuildLog = line;
+            LoggerInstance.Msg(line);
+        }
+
+        string _pendingBuildLog;
+
+        /// <summary>Writes the build line held back during a slider drag, once the mouse is released.</summary>
+        void FlushBuildLog()
+        {
+            if (_pendingBuildLog == null || GUIUtility.hotControl != 0) return;
+            string line = _pendingBuildLog;
+            _pendingBuildLog = null;
             if (line == _lastBuildLog) return;
             _lastBuildLog = line;
             LoggerInstance.Msg(line);

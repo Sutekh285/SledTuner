@@ -24,8 +24,10 @@ A single-player tuning panel for your sled. Press **F8** in game.
 - **Performance timer**: stop, then go. It times 0–50 and 0–100 km/h (or 0–30 and 0–60 mph), and records top speed and
   peak RPM. The result shows at the top of the screen, and the Timer tab keeps the best for Stock and Tuned on each sled.
 - **Boost gauge**: a psi gauge on sleds with a turbo (stock or fitted). The game already shows speed and RPM.
-  It matches the sled's own HUD: the mod reads the colours and shape of the brand's RPM gauge (Ski-Doo, Lynx, Polaris,
-  Arctic Cat, Ruffian, Retro or the default style) and draws a boost gauge in that style just above it. Turn off **Match the sled's HUD** for
+  It's an **LED bar** (a row of segments that light up, with the last two as a red zone) in the colours of the sled's own
+  HUD: the mod reads the colours of the brand's RPM gauge (Ski-Doo, Lynx, Polaris, Arctic Cat, Ruffian, Retro or the
+  default style) and draws the bar just above it, with a thin shadow so it reads over snow. If a HUD has no RPM gauge on
+  screen (Ruffian), the bar sits in the bottom-right corner instead. Turn off **Match the sled's HUD** for
   the mod's own round gauge. A **Size** slider is on the Timer tab.
   Boost comes from the game's own turbo; the psi number is scaled to the turbo (stock about 9 psi, Big Turbo Kit 14–15).
   Drag it while the F8 panel is open to move it.
