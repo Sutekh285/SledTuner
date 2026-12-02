@@ -8,14 +8,14 @@ using System.Text;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", SledTuner.SledTunerMod.Version, "SledTuner")]
-[assembly: MelonGame]
+[assembly: MelonInfo(typeof(SledTuner.SledTunerMod), "Sled Tuner", SledTuner.SledTunerMod.Version, "Sutekh285", "https://github.com/Sutekh285/SledTuner/releases")]
+[assembly: MelonGame("Hanki Games", "Sledders")]
 
 namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "0.7.2";
+        public const string Version = "1.0.0";
 
         enum Tab { Parts, Tuning, Timer, Settings }
 
@@ -86,7 +86,7 @@ namespace SledTuner
             _dataDir = Path.Combine(Path.Combine(Path.GetDirectoryName(Application.dataPath), "UserData"), "SledTuner");
             Directory.CreateDirectory(_dataDir);
             _catalog = PartsCatalog.LoadOrCreate(_dataDir, msg => LoggerInstance.Warning(msg));
-            _audio = new SledAudio(msg => LoggerInstance.Msg(msg));
+            _audio = new SledAudio(msg => LoggerInstance.Msg(msg), msg => { if (_debugLog) LoggerInstance.Msg(msg); });
             _brand = new BrandGauge(msg => LoggerInstance.Msg(msg), msg => LoggerInstance.Warning(msg));
             LoadSettings();
             LoggerInstance.Msg("Sled Tuner loaded with " + _catalog.Sum(c => c.Parts.Count - 1) +
@@ -600,6 +600,7 @@ namespace SledTuner
 
         // ---- settings for every sled (UserData/SledTuner/settings.cfg) -------------------
         float _settingsSaveAt = -1f;
+        bool _debugLog;   // extra detail in the MelonLoader log, for bug reports
 
         void LoadSettings()
         {
@@ -626,6 +627,7 @@ namespace SledTuner
                         case "gaugesize": if (isNum) _gaugeScale = Mathf.Clamp(f, 0.5f, 1.5f); break;
                         case "hudgaugex": if (isNum) _brand.OffX = f; break;
                         case "hudgaugey": if (isNum) _brand.OffY = f; break;
+                        case "debuglog": _debugLog = v != "0"; break;
                     }
                 }
             }
@@ -645,6 +647,7 @@ namespace SledTuner
                 sb.AppendLine("GaugeY=" + _gauge.Y.ToString("0", Inv));
                 sb.AppendLine("GaugeHud=" + (_gaugeHud ? "1" : "0"));
                 sb.AppendLine("GaugeSize=" + _gaugeScale.ToString("0.00", Inv));
+                sb.AppendLine("DebugLog=" + (_debugLog ? "1" : "0"));
                 if (!float.IsNaN(_brand.OffX) && !float.IsNaN(_brand.OffY))
                 {
                     sb.AppendLine("HudGaugeX=" + _brand.OffX.ToString("0", Inv));
@@ -1264,6 +1267,8 @@ namespace SledTuner
             if (GUILayout.Button("Dump fields", _button, GUILayout.Width(96))) DumpFields();
             GUILayout.EndHorizontal();
             _keepApplied = GUILayout.Toggle(_keepApplied, " Keep re-applying every second (in case the game resets values)");
+            bool dbg = GUILayout.Toggle(_debugLog, " Detailed log (extra sound and turbo lines in the MelonLoader log, for bug reports)");
+            if (dbg != _debugLog) { _debugLog = dbg; SaveSettings(); }
 
             GUILayout.Space(6);
             bool ch = GUILayout.Toggle(_showChanges, (_showChanges ? "[-] " : "[+] ") +

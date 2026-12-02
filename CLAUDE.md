@@ -2,7 +2,7 @@
 
 A MelonLoader mod for the game **Sledders**: an in-game F8 panel to tune snowmobiles with
 parts, an Extra power slider (in horsepower), handling sliders, and a "What's changing" list.
-Single-player only. The owner works on it from two PCs (a work PC and a home Ryzen PC) via GitHub.
+Single-player only. The owner works on it from two PCs via GitHub.
 
 ## Build and install
 
@@ -171,8 +171,8 @@ Builds are 5 equal buttons in the part style, 34 px tall; `_button` is 12 pt wit
 ## Owner's preferences
 
 - Keep part names **generic** (e.g. "Lightweight Single Pipe", "Upgraded Turbo", "Big Turbo Kit"), and don't copy the
-  "Pine Works Tuning" mod that inspired this one.
-- Horsepower and RPM gains show in the panel header; show a "not found in game" warning only when a value is missing.
+  other tuning mods.
+- Horsepower and RPM gains show on the Parts tab; show a "not found in game" warning only when a value is missing.
 - Single-player only.
 
 ## Home PC test of 0.6.3 (2026-12-01): passed in the log
