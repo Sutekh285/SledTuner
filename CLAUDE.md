@@ -53,6 +53,8 @@ Single-player only. The owner works on it from two PCs via GitHub.
   "... RPM gauge is hidden/off screen ..., so the boost bar is in the bottom-right corner instead."
 - `src/BoostGauge.cs`: the mod's own round boost gauge (fallback; dial texture drawn once, needle rotated with `GUIUtility.RotateAroundPivot`).
 - `src/ClutchTuner.cs`: the clutch band, rev climb and light-throttle drive on `SnowmobileController` (0.6.7; see Clutch below).
+- `src/ModioInstallFix.cs`: Harmony prefix that fixes the game's built-in mod.io browser failing every install (1.0.1,
+  see "mod.io installs" below). The only Harmony patch in the mod; `0Harmony` is referenced from `MelonLoader\net35`.
 - `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
 - `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY,
   GaugeHud, GaugeSize, HudGaugeX/Y = screen-pixel offset of the HUD-style gauge from the game's RPM gauge).
@@ -153,7 +155,31 @@ Single-player only. The owner works on it from two PCs via GitHub.
 - **IMGUI:** anything that changes how many controls draw (tabs, foldouts, rescans) goes through `Defer()` so it runs
   on the next Layout pass, avoiding "Getting control N's position" errors.
 
+## mod.io installs (found 2026-12-06, fixed in 1.0.1)
+
+- Symptom: every download or update in the game's mod.io panel errors. Player.log
+  (`%USERPROFILE%\AppData\LocalLow\Hanki Games\Sledders\Player.log`) shows
+  `[mod.io] [ERROR] Exception moving extracted files: System.IO.IOException: The parameter is incorrect` from
+  `Directory.Move` in `Modio.FileIO.BaseDataStorage.MoveTempInstallToCorrectLocation`. The mod is fully extracted in
+  `C:\Users\Public\mod.io\11371\Temp\<modId>_<fileId>\` but never reaches `...\mods\`, and isn't added to
+  `11371_mod_index.json`.
+- Cause: `GetInstallPath` / `GetTemporaryInstallPath` (Modio.dll) build both paths as `Path.Combine(...) + '\'`.
+  Windows `MoveFileW` rejects a folder rename whose paths end in a separator (ERROR_INVALID_PARAMETER 87, checked with
+  a P/Invoke test; without the trailing `\` it succeeds). The trailing `\` also makes mod.io's `GetDirectoryName`
+  "parent exists" check look at the target folder itself.
+- Not caused by MelonLoader or this mod: an install succeeded a minute after MelonLoader's first launch (2026-12-01
+  17:03). Installs were failing by 2026-12-06; the game update and a Defender platform update both landed on the
+  morning of 2026-12-05, so which one changed it is unknown.
+- Fix: Harmony prefix on `MoveTempInstallToCorrectLocation` trims trailing separators from both path arguments
+  (`__1`, `__2`). It skips itself (log line says so) if the type/method is missing or changes shape. Log line on
+  load: "mod.io install fix active (trailing-slash folder move)."
+- Stuck downloads in `Temp` are re-downloaded by mod.io on the next try, so nothing needs cleaning up by hand.
+
 ## Panel look (0.7.0, for public release)
+
+- 1.0.1: owner found the grey text hard to read on the grey cards, so all panel text is white now (card labels,
+  "stock ..." lines, unselected tabs, hints). Only yellow (gains/sections), blue (stock mode) and red (not found) stay
+  coloured. Don't reintroduce grey text.
 
 The owner picked mockup A ("Clean") with C's yellow title strip. `DrawWindow` draws: a 1 px yellow outline, `DrawStrip`
 (title, sled name, TUNED/STOCK badge = F9, X; it's the drag area, `StripHeight`), stat cards (`DrawStatCards`, Parts tab

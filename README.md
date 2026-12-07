@@ -110,6 +110,11 @@ Open an [issue](https://github.com/Sutekh285/SledTuner/issues) with the sled nam
 `Sledders\MelonLoader\Latest.log`. For sound or turbo problems, tick **Detailed log** on the Settings tab first,
 reproduce it, then send the log.
 
+## mod.io fix
+
+Sled Tuner also fixes a bug in the game's built-in **mod.io** browser where every mod download fails with
+"The parameter is incorrect". With Sled Tuner installed, mod.io installs work again. Nothing to set up.
+
 ## Known limits
 
 - Parts have no pictures yet (text buttons only).

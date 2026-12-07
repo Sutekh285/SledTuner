@@ -28,6 +28,11 @@
       <Private>false</Private>
     </Reference>
 
+    <Reference Include="0Harmony" Condition="Exists('$(GamePath)\MelonLoader\net35\0Harmony.dll')">
+      <HintPath>$(GamePath)\MelonLoader\net35\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
     <Reference Include="UnityEngine" Condition="Exists('$(ManagedPath)\UnityEngine.dll')">
       <HintPath>$(ManagedPath)\UnityEngine.dll</HintPath>
       <Private>false</Private>
