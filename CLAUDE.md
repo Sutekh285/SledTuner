@@ -155,6 +155,18 @@ Single-player only. The owner works on it from two PCs via GitHub.
 - **IMGUI:** anything that changes how many controls draw (tabs, foldouts, rescans) goes through `Defer()` so it runs
   on the next Layout pass, avoiding "Getting control N's position" errors.
 
+## Multiplayer: other players' sleds (found 2026-12-06, fixed in 1.0.2)
+
+- Owner tried 1.0.1 online. The mod locked onto "SnowmobileRemote" (another player's sled: 150 hp / 8000 rpm / 100 kg
+  guesses, clutch and fuel not found, `ExhaustEmitter` "gave up" warnings every 15 s), so the panel showed stock and
+  parts went on that sled. Own sled (M 858 Sno Pro) was only picked up again after a respawn, with the saved build.
+- Cause: remote sleds carry `SnowmobileControllerRemote`, and `HasSledController` accepted any type name starting with
+  "SnowmobileController", so the nearest remote sled could win. Game types: SnowmobileController (local),
+  SnowmobileControllerBase, SnowmobileControllerRemote, SnowmobilePriorityController, SnowmobileVFXController.
+- Fix: `IsRemoteSled` (root name contains "Remote" or any `*ControllerRemote` script) drops the candidate entirely, and
+  `HasSledController` ignores "Remote" types. Untested online.
+- The mod is still meant for single-player (README: not for online lobbies); this only stops it touching other sleds.
+
 ## mod.io installs (found 2026-12-06, fixed in 1.0.1)
 
 - Symptom: every download or update in the game's mod.io panel errors. Player.log

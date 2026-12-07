@@ -15,7 +15,7 @@ namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.2";
 
         enum Tab { Parts, Tuning, Timer, Settings }
 
@@ -263,9 +263,10 @@ namespace SledTuner
                     var root = x.rb.transform.root.gameObject;
                     var st = StatScanner.Scan(root);
                     bool isSled = VehicleInfo.Find(root) != null || st.Any(s => s.Category == StatCategory.Power);
-                    return new { x.rb, isSled, hasController = HasSledController(root), score = x.score + 10f * Math.Min(20, st.Count) };
+                    return new { x.rb, isSled, remote = IsRemoteSled(root), hasController = HasSledController(root), score = x.score + 10f * Math.Min(20, st.Count) };
                 })
-                .Where(x => x.isSled)
+                // Other players' sleds in multiplayer (SnowmobileControllerRemote) are never yours to tune.
+                .Where(x => x.isSled && !x.remote)
                 .OrderByDescending(x => x.score)
                 .ToList();
 
@@ -305,7 +306,21 @@ namespace SledTuner
         static bool HasSledController(GameObject root)
         {
             foreach (var mb in root.GetComponentsInChildren<MonoBehaviour>(true))
-                if (mb != null && mb.GetType().Name.StartsWith("SnowmobileController", StringComparison.Ordinal))
+            {
+                if (mb == null) continue;
+                string n = mb.GetType().Name;
+                if (n.StartsWith("SnowmobileController", StringComparison.Ordinal) && n.IndexOf("Remote", StringComparison.Ordinal) < 0)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>True for another player's sled in multiplayer: the game drives those with SnowmobileControllerRemote.</summary>
+        static bool IsRemoteSled(GameObject root)
+        {
+            if (root.name.IndexOf("Remote", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            foreach (var mb in root.GetComponentsInChildren<MonoBehaviour>(true))
+                if (mb != null && mb.GetType().Name.IndexOf("ControllerRemote", StringComparison.Ordinal) >= 0)
                     return true;
             return false;
         }
