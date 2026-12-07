@@ -287,3 +287,19 @@ and check each item below. All the log lines start with `[Sled_Tuner]`.
   value as stock whenever it changes. Confirmed in a fuel-on mode (see the fuel item above); the feel of faster burn
   and longer tanks is still to check.
 - Ideas not started yet: part pictures, clutch tuning, saved custom builds (planned for the next big update), an RPM slider.
+
+## Next up (decided 2026-12-07, after 1.0.0)
+
+The owner can't make 3D models, so only **code-only** features: nothing that needs new meshes (no new hoods, shock
+brands, visible bags/cans, or model-based tunnel cuts). Build order agreed:
+
+1. **Wear and tear:** parts wear with distance, hard landings, over-revving and heat. Effects through values the mod
+   already controls (belt/clutch slip, softer springs, power loss). Wear bar per part and a Repair button in the panel;
+   wear saved per sled.
+2. **Light tweaks:** longer reach/brightness/aim for the sled headlight (find the game's headlight `Light` on the sled).
+3. **Helmet light**, if possible: a spot light parented to the rider's head bone, using the headlight switch.
+
+Also next update: make the panel key configurable (another popular pack, Rude Tunes, also opens on F8).
+Other code-only ideas left for later: garage-style orbit preview of the sled, part recolouring, pitch/roll and air
+control sliders, tunnel bag contents as weight, first-person camera tweaks. Don't copy other mods' code, models or names.
+Note: Sledders wasn't installed on the work PC on 2026-12-07, so start these on a PC with the game.
