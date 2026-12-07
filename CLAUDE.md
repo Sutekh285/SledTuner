@@ -303,3 +303,28 @@ Also next update: make the panel key configurable (another popular pack, Rude Tu
 Other code-only ideas left for later: garage-style orbit preview of the sled, part recolouring, pitch/roll and air
 control sliders, tunnel bag contents as weight, first-person camera tweaks. Don't copy other mods' code, models or names.
 Note: Sledders wasn't installed on the work PC on 2026-12-07, so start these on a PC with the game.
+
+### Wear and tear design (agreed with the owner 2026-12-07)
+
+Inspired by another creator's description ("toggle it on or off... shit is gonna break and you'll have to head into the
+garage to fix it... blown turbos with smoke... spark plug wrench, drive belts, and turbo seals"). Our own take, no
+copying. **On/off switch** in Settings (off by default). Failures are mostly a **surprise**: chance-based, weighted by
+how the sled is used, with only small hints first.
+
+| Breakdown | Caused by | Effect | Fix |
+|---|---|---|---|
+| Blown turbo | long high boost, over-revving | bang + smoke from the engine, boost to 0, power below stock | new turbo (garage) |
+| Turbo seals leaking (warning before a blow) | turbo wear | light smoke, boost fades | turbo seals |
+| Fouled spark plug | lots of idling/bogging, rich tune | misfire: power cuts in pulses, rough on throttle | spark plugs |
+| Worn / snapped drive belt | hard launches, clutch abuse, heat | clutch slip (revs climb, no pull), then snaps = no drive | drive belt |
+| Tired shocks | hard landings | bouncy, bottoms out | shock rebuild |
+| Overheating | running hard with no snow cooling | power drops until it cools | let it cool |
+
+- **Garage / Wear tab:** health bar per part and warnings ("belt slipping", "turbo seal leaking"). Wear saved per sled.
+- **Spares** carried in the tunnel (belts, plugs, seals, wrench) allow some trailside fixes; out of spares = garage.
+- To check in game first: smoke via a code-built `ParticleSystem` or borrowing the game's exhaust/snow particles;
+  whether the game has a Wwise event usable as a "bang" (misfire stutter comes free from pulsing power); whether the mod
+  can tell the player is in the game's garage / at a respawn (if not, repair from the panel while stopped).
+- **Build order:** (1) wear without breakdowns: health bars, belt slip, misfires, power loss; (2) breakdowns + smoke;
+  (3) spares and repairs; (4) headlight range/brightness/width sliders and the helmet light (a `Light` on the rider's
+  head bone, no visible lamp; follows the headlight switch or its own key).
