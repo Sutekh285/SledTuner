@@ -60,6 +60,8 @@ namespace SledTuner
                 _min = min; _max = max;
                 _sens = Field(type, "rpmSensitivity");
                 _feather = Field(type, "minThrottleOnClutchEngagement");
+                // The game strips property info, so look up the getter method itself.
+                _rpmGetter = type.GetMethod("get_Rpm", All, null, Type.EmptyTypes, null);
                 break;
             }
             if (!Found) return "Clutch: clutchRpmMin/clutchRpmMax not found on this sled, clutch tuning won't change anything.";
@@ -79,20 +81,33 @@ namespace SledTuner
         {
             _ctrl = null;
             _min = _max = _sens = _feather = null;
+            _rpmGetter = null;
+        }
+
+        MethodInfo _rpmGetter;
+
+        /// <summary>The engine's RPM right now (from the game's get_Rpm), or -1 when it can't be read.</summary>
+        public float ReadRpm()
+        {
+            if (_rpmGetter == null || !_ctrl) return -1f;
+            try { return Convert.ToSingle(_rpmGetter.Invoke(_ctrl, null)); }
+            catch { _rpmGetter = null; return -1f; }
         }
 
         /// <summary>
         /// engageRpm moves the whole grab-to-lock band (negative = grabs sooner). hookupPct speeds up how fast revs climb.
         /// featherPts adds percentage points of drive at light throttle.
         /// </summary>
-        public void Apply(float engageRpm, float hookupPct, float featherPts)
+        /// wearLateRpm (wear and tear: a worn or slipping belt) moves the band later on the sled but is left out of
+        /// Min/Max and the summary, so the build line in the log doesn't change with every slip.
+        public void Apply(float engageRpm, float hookupPct, float featherPts, float wearLateRpm = 0f)
         {
             if (!Found || !_ctrl) return;
             Min = Mathf.Max(MinEngage, _min0 + engageRpm);
             Max = Mathf.Max(Min + MinBand, _max0 + engageRpm);
             Sens = _sens0 > 0f ? Mathf.Clamp(_sens0 * (1f + hookupPct / 100f), 0.001f, 0.95f) : _sens0;
             Feather = Mathf.Clamp01(_feather0 + featherPts / 100f);
-            Write(_min, Min); Write(_max, Max);
+            Write(_min, Min + wearLateRpm); Write(_max, Max + wearLateRpm);
             if (_sens != null && _sens0 > 0f) Write(_sens, Sens);
             if (_feather != null) Write(_feather, Feather);
         }

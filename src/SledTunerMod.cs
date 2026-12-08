@@ -15,9 +15,9 @@ namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "1.0.2";
+        public const string Version = "1.1.3";
 
-        enum Tab { Parts, Tuning, Timer, Settings }
+        enum Tab { Parts, Tuning, Wear, Timer, Settings }
 
         const int WindowId = 0x51ED7;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -61,6 +61,12 @@ namespace SledTuner
         readonly BoostGauge _gauge = new BoostGauge();
         BrandGauge _brand;
         readonly ClutchTuner _clutch = new ClutchTuner();
+
+        // Wear and tear (Settings switch, off by default). Condition is saved per sled in its .cfg.
+        WearTracker _wear;
+        WearSmoke _smoke;
+        bool _wearOn;
+        float _wearSpeed = 1f, _wearSaveAt, _wearLogAt;
         bool _timerOn = true, _gaugeOn = true, _gaugeHud = true;
         float _gaugeScale = 1f; // size slider, 0.5-1.5
 
@@ -76,7 +82,7 @@ namespace SledTuner
         Texture2D _divider, _sectionLine;
         GUIStyle _partButton, _partButtonOn;
         const float StripHeight = 34f;
-        Texture2D _barBg, _barFill;
+        Texture2D _barBg, _barFill, _barGood, _barMid, _barBad;
 
         static readonly Color Yellow = new Color(1f, 0.93f, 0.1f);
 
@@ -88,6 +94,8 @@ namespace SledTuner
             _catalog = PartsCatalog.LoadOrCreate(_dataDir, msg => LoggerInstance.Warning(msg));
             _audio = new SledAudio(msg => LoggerInstance.Msg(msg), msg => { if (_debugLog) LoggerInstance.Msg(msg); });
             _brand = new BrandGauge(msg => LoggerInstance.Msg(msg), msg => LoggerInstance.Warning(msg));
+            _wear = new WearTracker(ShowWearHint, OnBreakdown);
+            _smoke = new WearSmoke(msg => LoggerInstance.Msg(msg));
             LoadSettings();
             LoggerInstance.Msg(ModioInstallFix.Apply(HarmonyInstance));
             LoggerInstance.Msg("Sled Tuner loaded with " + _catalog.Sum(c => c.Parts.Count - 1) +
@@ -122,6 +130,7 @@ namespace SledTuner
                     ApplyAll();
                 }
                 _audio.Update(Time.deltaTime);
+                UpdateWear(now);
                 if (_timerOn)
                 {
                     float kmh = _sledBody.linearVelocity.magnitude * 3.6f;
@@ -143,6 +152,12 @@ namespace SledTuner
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
             }
+        }
+
+        public override void OnLateUpdate()
+        {
+            // Misfire: engine sound RPM stumble (SetRough is 0 with part sounds off). Blown turbo: no boost to blow off.
+            if (_sledBody != null) _audio.LateUpdate();
         }
 
         public override void OnGUI()
@@ -370,6 +385,9 @@ namespace SledTuner
             _audio.Attach(root, _vehicle);
             FindFuel(root);
             LoggerInstance.Msg(_clutch.Attach(root));
+            _wear.Load(_profile.Wear);
+            _wearSaveAt = Time.unscaledTime + 10f;
+            if (_wearOn) { SetWearInputs(Totals()); LoggerInstance.Msg(_wear.Summary()); AttachSmoke(); }
             ApplyAll();
 
             _status = _stats.Count > 0
@@ -384,6 +402,7 @@ namespace SledTuner
             RestoreAll();
             _audio.Detach();
             _clutch.Detach();
+            _smoke.Detach();
             _fuelCtrl = null;
             _fuelUsage = _fuelEnabled = null;
             _stockMode = false; // the next sled starts with its build on
@@ -396,6 +415,92 @@ namespace SledTuner
             _profile = new TuneProfile();
         }
 
+        // ---- wear and tear -------------------------------------------------------
+        /// <summary>Tells the wear model how hard this build is (tuned vs stock power) and whether it has a turbo.</summary>
+        void SetWearInputs(PartTotals t)
+        {
+            _wear.Speed = _wearSpeed;
+            _wear.TuneFactor = _stockMode ? 1f : Mathf.Clamp(TunedHp(t) / StockHp, 1f, 3f);
+            _wear.HasTurbo = _audio.StockTurbo || (!_stockMode && t.Turbo > 0);
+        }
+
+        /// <summary>Share of the build's power that comes from a turbo (stock turbo counted as a quarter of stock power).</summary>
+        float TurboShare(PartTotals t)
+        {
+            float turboHp = _audio.StockTurbo ? StockHp * 0.25f : 0f;
+            foreach (var cat in _catalog)
+            {
+                var p = FittedPart(cat);
+                if (p.Turbo > 0) turboHp += Mathf.Max(0f, p.Hp);
+            }
+            return Mathf.Clamp01(turboHp / TunedHp(t));
+        }
+
+        void UpdateWear(float now)
+        {
+            if (!_wearOn || _sledBody == null) { _audio.SetRough(0f, false); _audio.SetTurboBlown(false); return; }
+            try
+            {
+                SetWearInputs(Totals());
+                float rpm = _clutch.ReadRpm();
+                if (rpm < 0f) rpm = _audio.Rpm;
+                float cMin = _clutch.Found ? _clutch.StockMin : 3800f, cMax = _clutch.Found ? _clutch.StockMax : 4300f;
+                // A misfire or belt slip starting or ending is applied straight away.
+                if (_wear.Update(Time.deltaTime, rpm, cMin, cMax, _sledBody.linearVelocity) && !_stockMode) ApplyAll();
+                // Sound: dirty plugs or a tired engine run rough, and misfires cut out (part sounds on, not in F9 stock).
+                if (_soundOn && !_stockMode) _audio.SetRough(_wear.Roughness, _wear.Misfiring);
+                else _audio.SetRough(0f, false);
+                // A blown turbo makes no boost, so no blow-off either (with part sounds off too; not in F9 stock).
+                _audio.SetTurboBlown(_wear.TurboBlown && !_stockMode);
+                // Smoke: leaking turbo seals, a blown turbo, steam when overheating.
+                _smoke.Update(Time.deltaTime, rpm > 500f, _wear.EngineLoad, _wear.SealsLeaking, _wear.TurboBlown, _wear.Heat);
+                if (now >= _wearSaveAt)
+                {
+                    _wearSaveAt = now + 15f;
+                    if (_saveAt < 0f) _saveAt = now + 1f; // SaveIfPending stores the wear with the sled's file
+                }
+                if (now >= _wearLogAt)
+                {
+                    _wearLogAt = now + 30f;
+                    if (_wear.Misfires > 0 || _wear.Slips > 0)
+                    {
+                        LoggerInstance.Msg("Wear: " + _wear.Misfires + " misfire(s), " + _wear.Slips + " belt slip(s) in the last 30 s, heat " +
+                                           Mathf.RoundToInt(_wear.Heat * 100f) + "%. " + _wear.Summary());
+                        _wear.Misfires = _wear.Slips = 0;
+                    }
+                }
+            }
+            catch (Exception ex) { LoggerInstance.Warning("Wear and tear switched off after an error: " + ex.Message); _wearOn = false; ApplyAll(); }
+        }
+
+        void AttachSmoke()
+        {
+            var eng = _audio.EngineObject;
+            _smoke.Attach(eng != null ? eng.transform : null, _sledBody != null ? _sledBody.transform : null);
+        }
+
+        /// <summary>A part just broke while riding (or from the TESTING buttons).</summary>
+        void OnBreakdown(WearTracker.Part p)
+        {
+            string msg = p == WearTracker.Part.Turbo
+                ? "Turbo blown! No boost, and down on power. Replace the turbo."
+                : "Drive belt snapped! No drive. Stop and replace the belt.";
+            _toast = "<color=#FF4433><b>BREAKDOWN</b></color>   " + msg;
+            _toastUntil = Time.unscaledTime + 7f;
+            LoggerInstance.Msg("BREAKDOWN: " + msg + " (" + _wear.Summary() + ")");
+            _smoke.Burst(p);
+            if (p == WearTracker.Part.Turbo) _audio.BreakdownHiss();
+            if (!_stockMode) ApplyAll();
+            _saveAt = Time.unscaledTime + 1f;
+        }
+
+        void ShowWearHint(string msg)
+        {
+            _toast = "<color=#FF8866><b>WEAR</b></color>   " + msg;
+            _toastUntil = Time.unscaledTime + 5f;
+            LoggerInstance.Msg("Wear hint: " + msg + " (" + _wear.Summary() + ")");
+        }
+
         // ---- applying values ---------------------------------------------------
         void ApplyAll()
         {
@@ -403,10 +508,20 @@ namespace SledTuner
             // F9 stock mode: everything at stock until you switch back. Your build stays saved.
             if (_stockMode) { RestoreAll(); return; }
             var t = Totals();
+            // Worn parts weaken the sled on top of the build (only with wear and tear on).
+            float wearPower = _wearOn ? _wear.PowerMult(TurboShare(t)) : 1f;
+            float wearSusp = _wearOn ? _wear.SuspensionMult : 1f;
             foreach (var s in _stats)
-                if (s.Alive) s.Set(s.Original * EffectiveMult(s, t));
+            {
+                if (!s.Alive) continue;
+                float m = EffectiveMult(s, t);
+                if (s.Category == StatCategory.Power) m *= wearPower;
+                else if (s.Category == StatCategory.Suspension) m *= wearSusp;
+                s.Set(s.Original * m);
+            }
             _sledBody.mass = TunedMass(t);
-            _clutch.Apply(t.Engage + _profile.ClutchEngage, t.HookupPct + _profile.ClutchHookup, t.FeatherPct + _profile.ClutchFeather);
+            _clutch.Apply(t.Engage + _profile.ClutchEngage, t.HookupPct + _profile.ClutchHookup, t.FeatherPct + _profile.ClutchFeather,
+                          _wearOn ? _wear.ClutchLateRpm : 0f);
             LogBuild(t);
             SetFuel(FuelMult(t));
             if (_soundOn) _audio.Apply(t.Turbo, t.LoudPct);
@@ -549,7 +664,7 @@ namespace SledTuner
             if (_sledBody == null || !_gaugeOn || _audio.Broken) return false;
             float peak = PeakPsi(_stockMode ? 0 : Totals().Turbo);
             if (peak <= 0f) return false;
-            psi = _audio.Boost * peak;
+            psi = _audio.Boost * peak * (_wearOn && !_stockMode ? _wear.BoostMult : 1f);
             dialMax = Mathf.Ceil((peak + 3f) / 5f) * 5f;
             return true;
         }
@@ -644,6 +759,8 @@ namespace SledTuner
                         case "hudgaugex": if (isNum) _brand.OffX = f; break;
                         case "hudgaugey": if (isNum) _brand.OffY = f; break;
                         case "debuglog": _debugLog = v != "0"; break;
+                        case "wear": _wearOn = v == "1"; break;
+                        case "wearspeed": if (isNum) _wearSpeed = Mathf.Clamp(f, 0.25f, 3f); break;
                     }
                 }
             }
@@ -664,6 +781,8 @@ namespace SledTuner
                 sb.AppendLine("GaugeHud=" + (_gaugeHud ? "1" : "0"));
                 sb.AppendLine("GaugeSize=" + _gaugeScale.ToString("0.00", Inv));
                 sb.AppendLine("DebugLog=" + (_debugLog ? "1" : "0"));
+                sb.AppendLine("Wear=" + (_wearOn ? "1" : "0"));
+                sb.AppendLine("WearSpeed=" + _wearSpeed.ToString("0.00", Inv));
                 if (!float.IsNaN(_brand.OffX) && !float.IsNaN(_brand.OffY))
                 {
                     sb.AppendLine("HudGaugeX=" + _brand.OffX.ToString("0", Inv));
@@ -684,6 +803,7 @@ namespace SledTuner
         {
             if (_saveAt < 0f || _sledName == null) { _saveAt = -1f; return; }
             _saveAt = -1f;
+            if (_wearOn) _wear.Save(_profile.Wear);
             try { _profile.Save(TuneProfile.FileFor(_dataDir, _sledName)); }
             catch (Exception ex) { LoggerInstance.Warning("Could not save settings: " + ex.Message); }
         }
@@ -780,6 +900,7 @@ namespace SledTuner
             {
                 case Tab.Parts: DrawPartsTab(totals); break;
                 case Tab.Tuning: DrawTuningTab(totals); break;
+                case Tab.Wear: DrawWearTab(); break;
                 case Tab.Timer: DrawTimerTab(); break;
                 case Tab.Settings: DrawSettingsTab(totals); break;
             }
@@ -875,6 +996,7 @@ namespace SledTuner
             GUILayout.BeginHorizontal();
             TabButton("Parts", Tab.Parts);
             TabButton("Tuning", Tab.Tuning);
+            TabButton("Wear", Tab.Wear);
             TabButton("Timer", Tab.Timer);
             TabButton("Settings", Tab.Settings);
             GUILayout.FlexibleSpace();
@@ -1221,8 +1343,143 @@ namespace SledTuner
                                 (r.Mode == "Stock" ? "#66CCFF" : "#FFED1A") + ">" + r.Mode + "</color>   " + _timer.Describe(r), _small);
         }
 
+        void SetWearOn(bool on)
+        {
+            if (on == _wearOn) return;
+            if (!on) _wear.Save(_profile.Wear); // keep the condition for when it's switched back on
+            _wearOn = on;
+            if (on) { _wear.Load(_profile.Wear); SetWearInputs(Totals()); if (_sledBody != null) AttachSmoke(); }
+            else { _smoke.Detach(); _audio.SetRough(0f, false); _audio.SetTurboBlown(false); }
+            SaveSettings();
+            Changed();
+            LoggerInstance.Msg("Wear and tear " + (on ? "on. " + _wear.Summary() : "off."));
+        }
+
+        void DrawWearTab()
+        {
+            SectionHead("WEAR AND TEAR");
+            bool on = GUILayout.Toggle(_wearOn, " Wear and tear (parts wear out as you ride)");
+            if (on != _wearOn) Defer(() => SetWearOn(on));
+            GUILayout.Label("<color=#FFFFFF>Revving hard, launching, idling, hard landings and heat wear the engine, drive belt, " +
+                            "spark plugs, shocks and turbo. Worn parts cost power, make the belt slip, misfire or go soft. " +
+                            "Tuned sleds wear faster. Condition is saved per sled.</color>", _small);
+            if (!_wearOn) return;
+            if (_sledBody == null) { GUILayout.Label("Get on a sled to see its condition.", _small); return; }
+
+            bool stopped = _sledBody.linearVelocity.magnitude < 1f;
+            SectionHead("CONDITION · " + _sledName);
+            foreach (var p in WearTracker.All)
+            {
+                if (p == WearTracker.Part.Turbo && !_wear.HasTurbo) continue;
+                float h = _wear.Health(p);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("<b>" + WearTracker.Name(p) + "</b>", _rich, GUILayout.Width(110));
+                HealthBar(h, 200f);
+                GUILayout.Label(Mathf.RoundToInt(h * 100f) + "%", _rich, GUILayout.Width(45));
+                GUI.enabled = stopped && h < 0.995f;
+                var part = p;
+                if (GUILayout.Button("Replace", _button, GUILayout.Width(80))) Defer(() => RepairWear(part));
+                GUI.enabled = true;
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                bool broken = (p == WearTracker.Part.Turbo && _wear.TurboBlown) || (p == WearTracker.Part.Belt && _wear.BeltSnapped);
+                if (broken)
+                    GUILayout.Label("<color=#FF4433><b>" + (p == WearTracker.Part.Turbo ? "BLOWN: no boost, down on power." : "SNAPPED: no drive.") +
+                                    "</b> Replace it.</color>", _small);
+                else if (h < 0.5f) GUILayout.Label("<color=#FF8866>" + WearTracker.Symptom(p, h < 0.25f) + "</color>", _small);
+            }
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<b>Engine heat</b>", _rich, GUILayout.Width(110));
+            HealthBar(1f - _wear.Heat, 200f, true);
+            GUILayout.Label(Mathf.RoundToInt(_wear.Heat * 100f) + "%", _rich, GUILayout.Width(45));
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            if (_wear.Heat > 0.9f) GUILayout.Label("<color=#FF8866>Overheating: power is cut back until it cools. Ride with some speed or let it idle.</color>", _small);
+
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<color=#FFFFFF>" + _wear.Km.ToString("0.0", Inv) + " km on this sled" +
+                            (stopped ? "" : "  ·  stop to replace parts") + "</color>", _small);
+            GUILayout.FlexibleSpace();
+            GUI.enabled = stopped;
+            if (GUILayout.Button("Replace all", _button, GUILayout.Width(100)))
+                Defer(() => { foreach (var p in WearTracker.All) RepairWear(p); });
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+
+            SectionHead("WEAR SPEED");
+            float speed = _wearSpeed;
+            if (ValueSlider("How fast parts wear", ref speed, 0.25f, 3f, 0.25f, "x" + speed.ToString("0.##", Inv)))
+            {
+                _wearSpeed = speed < 0.25f ? 1f : speed; // the slider's "0" button means back to normal (x1)
+                _settingsSaveAt = Time.unscaledTime + 1f;
+            }
+
+            // Testing: set each part's condition and the heat directly, to try the effects without riding for hours.
+            bool test = GUILayout.Toggle(_wearTest, (_wearTest ? "[-] " : "[+] ") + "<b>TESTING</b>  <color=#FFFFFF>(set condition directly)</color>", _header);
+            if (test != _wearTest) Defer(() => _wearTest = test);
+            if (!_wearTest) return;
+            GUILayout.Label("<color=#FFFFFF>Drag a part down to try its effect: plugs under 50% misfire, the belt under 50% slips on hard " +
+                            "pulls, heat over 90% cuts power. \"0\" sets it fully worn. Changes are saved like normal wear.</color>", _small);
+            foreach (var p in WearTracker.All)
+            {
+                if (p == WearTracker.Part.Turbo && !_wear.HasTurbo) continue;
+                float pct = Mathf.Round(_wear.Health(p) * 100f);
+                if (ValueSlider(WearTracker.Name(p), ref pct, 0f, 100f, 5f, pct.ToString("0", Inv) + "%"))
+                {
+                    var part = p; float v = pct / 100f;
+                    Defer(() => { _wear.SetHealth(part, v); Changed(); });
+                }
+            }
+            float heatPct = Mathf.Round(_wear.Heat * 100f);
+            if (ValueSlider("Engine heat", ref heatPct, 0f, 100f, 5f, heatPct.ToString("0", Inv) + "%"))
+            {
+                float v = heatPct / 100f;
+                Defer(() => { _wear.SetHeat(v); Changed(); });
+            }
+            GUILayout.Label("<color=#FFFFFF>Now: " + (_wear.Misfiring ? "<color=#FF8866>misfiring</color>" : "no misfire") + ", " +
+                            (_wear.Slipping ? "<color=#FF8866>belt slipping</color>" : "belt holding") +
+                            (_wear.SealsLeaking ? ", <color=#FF8866>turbo seals leaking</color>" : "") + "</color>", _small);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("<color=#FFFFFF>Breakdowns:</color>", _small, GUILayout.Width(90));
+            GUI.enabled = _wear.HasTurbo && !_wear.TurboBlown;
+            if (GUILayout.Button("Blow the turbo", _button, GUILayout.Width(130))) Defer(() => _wear.Break(WearTracker.Part.Turbo));
+            GUI.enabled = !_wear.BeltSnapped;
+            if (GUILayout.Button("Snap the belt", _button, GUILayout.Width(120))) Defer(() => _wear.Break(WearTracker.Part.Belt));
+            GUI.enabled = true;
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Label("<color=#FFFFFF>Riding, a turbo under 25% (seals leaking, light smoke) or a belt under 20% can break at any " +
+                            "moment under load. Drag one to 0% and ride hard to try it for real.</color>", _small);
+        }
+
+        bool _wearTest;
+
+        void RepairWear(WearTracker.Part p)
+        {
+            _wear.Repair(p);
+            Changed();
+            LoggerInstance.Msg("Wear: replaced " + WearTracker.Name(p).ToLowerInvariant() + ". " + _wear.Summary());
+        }
+
+        /// <summary>A condition bar: green when good, orange from 50%, red under 25% (heat: reversed colours).</summary>
+        void HealthBar(float v, float width, bool heat = false)
+        {
+            var r = GUILayoutUtility.GetRect(width, 12f, GUILayout.Width(width));
+            if (Event.current.type != EventType.Repaint) return;
+            r.y += 5f;
+            GUI.DrawTexture(r, _barBg);
+            var fill = v >= 0.5f ? _barGood : v >= 0.25f ? _barMid : _barBad;
+            float shown = heat ? 1f - v : v;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width * Mathf.Clamp01(shown), r.height), fill);
+        }
+
         void DrawSettingsTab(PartTotals t)
         {
+            SectionHead("WEAR AND TEAR");
+            bool wearOn = GUILayout.Toggle(_wearOn, " Wear and tear (see the Wear tab)");
+            if (wearOn != _wearOn) Defer(() => SetWearOn(wearOn));
+
             SectionHead("SOUND");
             bool sound = GUILayout.Toggle(_soundOn, " Part sounds (turbo sounds, louder or quieter exhaust)");
             if (sound != _soundOn) { _soundOn = sound; SaveSettings(); Changed(); }
@@ -1399,6 +1656,9 @@ namespace SledTuner
             var yellow = Tex(Yellow);
             _barBg = Tex(new Color(0.16f, 0.16f, 0.19f, 1f));
             _barFill = yellow;
+            _barGood = Tex(new Color(0.36f, 0.8f, 0.36f));
+            _barMid = Tex(new Color(1f, 0.6f, 0.15f));
+            _barBad = Tex(new Color(1f, 0.33f, 0.27f));
 
             _window = new GUIStyle(GUI.skin.window);
             _window.normal.background = bg;

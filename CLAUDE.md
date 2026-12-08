@@ -55,6 +55,7 @@ Single-player only. The owner works on it from two PCs via GitHub.
 - `src/ClutchTuner.cs`: the clutch band, rev climb and light-throttle drive on `SnowmobileController` (0.6.7; see Clutch below).
 - `src/ModioInstallFix.cs`: Harmony prefix that fixes the game's built-in mod.io browser failing every install (1.0.1,
   see "mod.io installs" below). The only Harmony patch in the mod; `0Harmony` is referenced from `MelonLoader\net35`.
+- `src/WearTracker.cs`: wear and tear (1.1.0): part condition, heat, misfires and belt slip; see "Wear and tear stage 1".
 - `src/PerfTimer.cs`: 0-50/0-100 km/h (or 0-30/0-60 mph) timer, top speed, peak RPM; best times per sled for Stock and Tuned (in memory only).
 - `UserData/SledTuner/settings.cfg`: settings for every sled (PartSounds, BoostGauge, Timer, Units, GaugeX, GaugeY,
   GaugeHud, GaugeSize, HudGaugeX/Y = screen-pixel offset of the HUD-style gauge from the game's RPM gauge).
@@ -328,3 +329,77 @@ how the sled is used, with only small hints first.
 - **Build order:** (1) wear without breakdowns: health bars, belt slip, misfires, power loss; (2) breakdowns + smoke;
   (3) spares and repairs; (4) headlight range/brightness/width sliders and the helmet light (a `Light` on the rider's
   head bone, no visible lamp; follows the headlight switch or its own key).
+
+### Wear and tear stage 1 (1.1.0, built 2026-12-07, untested in game)
+
+- `src/WearTracker.cs`: condition 0..1 for Engine, Belt, Plugs, Shocks, Turbo (turbo only when `HasTurbo`), plus heat
+  (not saved) and km. Inputs are only update-proof signals: RPM from `get_Rpm` (new `ClutchTuner.ReadRpm`, falls back to
+  `SledAudio.Rpm`), Rigidbody velocity, stock clutch band. Throttle is NOT read: it lives in an obfuscated struct
+  (`SnowmobileController.GJKCDNOBELI.AINANLMJJDH` in 1.1.8) that may be renamed by any game update.
+- Wear sources (hours of full abuse to 0% at x1 speed): engine 6 h at 6500-8500 rpm (x TuneFactor²), belt 0.75 h of
+  load while slower than 8 m/s, plugs 1.5 h lugging in the clutch band below 6 m/s (idle counts 25%), turbo 4 h of load,
+  shocks 250 landings of 8 m/s (impact²). Heat >80% speeds wear up to x3. TuneFactor = tuned hp / stock hp (1-3).
+  Heat: full revs settle ~60% at speed on a stock sled, overheat in ~2 min when barely moving.
+- Landing detection: remembered fall speed (decays 25 m/s per s); a landing = vy back above -1.5 m/s while it's > 6 m/s.
+- Effects in `ApplyAll` (only with wear on, never in F9 stock mode): Power stats x `PowerMult` (engine up to -15%,
+  turbo share x60% of turbo wear, belt up to -8%, heat >90% down to -30%, misfire pulse x0.45, slip pulse x0.55);
+  Suspension x 0.65-1.0; clutch band later by up to 700 rpm (+900 during a slip) via `ClutchTuner.Apply`'s
+  `wearLateRpm` (kept out of the build log line so it doesn't spam). Boost gauge psi x 0.4-1.0 with turbo wear.
+  Misfire/slip pulses start/end trigger an immediate `ApplyAll`.
+- Saved as `WearEngine=`, `WearBelt=`, ..., `WearKm=` in the sled's .cfg (`TuneProfile.Wear`; `ResetAll` keeps it),
+  written by `SaveIfPending` (UpdateWear schedules a save every 15 s). Settings: `Wear=0|1` (default off),
+  `WearSpeed=` (0.25-3). Hints: toast + "Wear hint:" log line at 50% and 25% per part, and at overheat.
+- Wear tab: toggle, bars per part, symptom line under 50%, heat bar, km, Replace / Replace all (only when stopped,
+  speed < 1 m/s), Wear speed slider. Settings tab has the same toggle.
+- First ride (2026-12-07, x3 speed): wear moves and saves per sled (Indy 700 XC with turbo after 3.7 km: engine 95.5,
+  belt 95.6, plugs 98, shocks 85.8, turbo 95.4). Belt and plugs too slow to reach their effects in a test, so the Wear
+  tab got a **TESTING** foldout (condition sliders per part + heat, `WearTracker.SetHealth/SetHeat`) and a 30 s log
+  line "Wear: N misfire(s), N belt slip(s) in the last 30 s, heat N%". Fixed: switching wear on now sets HasTurbo
+  before logging the summary. (Startup errors from another mod, "Indy_700_XC", are its own Harmony patches failing
+  after the game update, not ours.)
+- Test sliders confirmed by the owner 2026-12-07 ("noticed the power down and everything"). Log: plugs 15% → 38-41
+  misfires per 30 s, plugs 0% → 67; belt 10-20% → 8-15 slips per 30 s; every part's 50%/25% hint fired; heat hint at
+  100%; Replace all logged. No Sled Tuner warnings. Heat stayed at 0-10% in normal riding (natural overheating in deep
+  snow not tried yet).
+- Misfire sound (owner asked for it to be more obvious, 2026-12-07; untested): the game's banks have no backfire/pop
+  event (checked every SB_*.txt: only turbo release, reverse gear, steer, collisions, ambience), so it's made from the
+  engine's own sound in `SledAudio`: `SetRough(roughness, misfire)` from `UpdateWear` each frame. During a misfire the
+  engine and exhaust emitters drop to x0.06 volume, and in `OnLateUpdate` the engine's `gp_RPM` RTPC is read and set to
+  x0.7 (may lose to the game's own per-frame set; volume cut is the main effect). Between misfires `Roughness` (plugs
+  under 50%, engine under 25%) makes the volume flutter every 50-140 ms down by up to 50%. Uses `FastVolume` (no
+  logging, listeners cached 2 s); `DoApply` resets `_roughWritten` so its own volume write is followed by ours. Off
+  with Part sounds off and in F9 stock mode.
+- Owner: misfire sound "a little too much" → toned down: constants at the top of the rough-running block in
+  SledAudio.cs: `MisfireVolume = 0.3` (was 0.06), `MisfireRpm = 0.85` (was 0.7), `RoughDepth = 0.3` (was 0.5). The
+  owner may want to adjust these later.
+
+### Wear and tear stage 2: breakdowns and smoke (1.1.0, built 2026-12-07, untested in game)
+
+- `WearTracker`: `TurboBlown` and `BeltSnapped` (saved as `WearTurboBlown=` / `WearBeltSnapped=` 0|1). Chance per second
+  only when badly worn, times load and (1 + heat): turbo under 25% → `(0.25-h)/0.25 * 0.02`, about 45 s of hard running
+  at 0%; belt under 20% → `(0.2-h)/0.2 * 0.015`, about a minute. `Break(part)` (also the TESTING buttons) calls the
+  `broke` callback. `SealsLeaking` = turbo under 25% and not blown. Replace (or dragging the test slider back above the
+  break point) clears them.
+- Effects: blown turbo → power x (1 - turboShare) x 0.85, boost 0, roughness at least 0.4. Snapped belt → power x0.02 and
+  `ClutchLateRpm` 6000 (band starts above the 8500 cap, so no drive; the engine just revs). F9 stock mode still ignores
+  wear (RestoreAll), including breakdowns.
+- `OnBreakdown`: red "BREAKDOWN" banner 7 s, "BREAKDOWN: ..." log line, smoke burst, and for the turbo
+  `SledAudio.BreakdownHiss()` (posts the game's turbo release event at gp_turbo_pressure 100 on the engine emitter;
+  logs "blown-turbo hiss played/NOT played"). No bang: the game has no backfire/explosion event.
+- `src/WearSmoke.cs`: one ParticleSystem made in code, child of the engine sound object (`SledAudio.EngineObject`,
+  +0.3 m up) or the sled body; world-space so it trails. Material, in order: `Universal Render Pipeline/Particles/Unlit`
+  (in the build) with a code-made soft dot texture set to transparent → a copy of a see-through (queue >= 3000) game
+  particle material with its texture swapped for the dot. The game's own "Smoke (2)" (matDiscoveryPointFound) material
+  was tried in 1.1.0 and drew as squares (flipbook sheet), so game smoke materials are no longer used (1.1.1).
+  `DontUnloadUnusedAsset`, rebuilt if lost. Confirmed in game 1.1.1: smoke looks right, the hiss plays.
+- Blown turbo sound (1.1.2): the game's turbo script still blew off after a blowout. `SledAudio.SetTurboBlown` (set every
+  frame from UpdateWear, also with part sounds off, not in F9 stock) makes `LateUpdate` write 0 to the game turbo's boost
+  field (`_pressureField`) after every script's Update, and skips the mod's own blow-off. Logs "Part sounds: blown
+  turbo, ..." once per blowout. The boost gauge reads 0 too. Logs "Wear smoke: ready, material
+  ...". Rates: seals leaking grey 2-10/s, blown turbo blue-grey 10-35/s (70/s for 4 s when it blows), steam white over
+  90% heat up to 18/s, snapped belt one dark puff. Needs the `UnityEngine.ParticleSystemModule` reference (csproj).
+- To check in game: the smoke material line (if the URP route draws opaque squares, the transparent keyword was
+  stripped: switch the order to prefer a borrowed game material), smoke position on a few sleds, the hiss, no drive with
+  a snapped belt, and that Replace brings it all back.
+- To check in game: the "Wear: ..." summary on sled load, that wear moves at sensible rates (try Wear speed x3),
+  misfires/slip feel like stutters not a wall, landings register on big jumps, heat behaviour in deep snow.

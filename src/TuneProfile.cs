@@ -26,6 +26,8 @@ namespace SledTuner
         public float ClutchEngage, ClutchHookup, ClutchFeather;
         /// <summary>Fitted part name per category. Missing = stock.</summary>
         public readonly Dictionary<string, string> Parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Wear and tear: part condition in percent (WearEngine=87.5 ...) and WearKm. Not touched by ResetAll.</summary>
+        public readonly Dictionary<string, float> Wear = new Dictionary<string, float>();
 
         public TuneProfile()
         {
@@ -75,6 +77,8 @@ namespace SledTuner
             lines.Add("Weight=" + WeightMult.ToString("0.###", Inv));
             foreach (var kv in Parts)
                 lines.Add("part:" + kv.Key + "=" + kv.Value);
+            foreach (var kv in Wear)
+                lines.Add(kv.Key + "=" + kv.Value.ToString("0.#", Inv));
             foreach (var kv in Overrides)
                 lines.Add("field:" + kv.Key + "=" + kv.Value.ToString("0.###", Inv));
             File.WriteAllLines(path, lines.ToArray());
@@ -112,6 +116,7 @@ namespace SledTuner
                 else if (key == "ClutchEngage") p.ClutchEngage = val;
                 else if (key == "ClutchHookup") p.ClutchHookup = val;
                 else if (key == "ClutchFeather") p.ClutchFeather = val;
+                else if (key.StartsWith("Wear", StringComparison.Ordinal)) p.Wear[key] = val;
                 else
                 {
                     try { p.Mult[(StatCategory)Enum.Parse(typeof(StatCategory), key)] = val; }

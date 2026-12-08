@@ -38,6 +38,25 @@ Drag the strip to move the panel. Every tab has **Reset to stock** at the bottom
 **Tuning**: grip, steering, suspension, top speed/RPM and weight sliders, plus the **clutch** (engagement, hook-up,
 light-throttle pull). Part bonuses stack on top of these. **Advanced** gives any single value its own slider.
 
+**Wear** (off by default; switch it on here or in Settings): your sled's parts wear out as you ride.
+- **Engine**: wears with time at high revs. A tired engine loses up to 15% power.
+- **Drive belt**: wears with hard launches and spinning in deep snow. A worn belt grabs later and slips on hard pulls.
+- **Spark plugs**: foul with idling and bogging. Dirty plugs misfire, with short power cuts.
+- **Shocks**: wear with hard landings. Worn shocks go soft and bottom out.
+- **Turbo** (sleds with one): wears with time on boost. A worn turbo makes less boost and power.
+- **Engine heat**: builds with revs and cools with speed. It wears everything faster, and above 90% the engine cuts
+  power until it cools.
+
+**Breakdowns** come without warning once a part is badly worn, more likely under load and when hot:
+- **Blown turbo** (turbo under 25%, after its seals start leaking light smoke): a loud hiss and a cloud of smoke, no
+  boost (and no blow-off when you let off), and less power than stock until you replace it. It keeps smoking while it runs.
+- **Snapped belt** (belt under 20%): a puff of burnt smoke and no drive at all, the engine just revs. Replace the belt.
+- **Overheating** shows as white steam.
+
+Tuned sleds wear faster. A short message at the top of the screen warns you when a part gets to half and to a quarter.
+Stop the sled to **Replace** a part (or **Replace all**). A **Wear speed** slider (x0.25 to x3) sets how fast it all
+happens. Condition and distance are saved per sled.
+
 **Timer**: best times for Stock and Tuned on this sled, recent runs, km/h or mph.
 
 **Settings**: part sounds, the boost gauge, the sled's stock hp/RPM rating, and troubleshooting (wrong sled, Dump fields,

@@ -90,6 +90,7 @@ namespace SledTuner
             _rpmProp = null;
             _pressureField = _maxPressureField = null;
             _rpm = _boost = _pressure = 0f;
+            _rough = 0f; _misfireNow = false; _roughWritten = 1f;
             _attached = false;
             _loggedVolume.Clear();
             _pendingVolume.Clear();
@@ -229,6 +230,7 @@ namespace SledTuner
             float engineVol = Mathf.Clamp(1f + _loudPct / 100f, 0.1f, 3f);
             SetBusVolume(_engineGo, engineVol);
             if (_exhaustGo != null) SetBusVolume(_exhaustGo, engineVol);
+            _roughWritten = engineVol; // so a misfire or rough running in progress is written again next frame
             if (Math.Abs(engineVol - 1f) > 0.001f)
                 notes.Add("engine volume x" + engineVol.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
 
@@ -394,6 +396,7 @@ namespace SledTuner
             RetryVolumes();
             if (_engineGo == null || dt <= 0f) return;
             float rpm = _rpmProp != null ? _rpm : 5000f;
+            UpdateRough(rpm >= 100f);
             if (rpm < 100f) { _pressure = 0f; _boost = 0f; return; } // engine off
 
             // Throttle as the engine sound sees it (0..1, or 0..100 on some setups).
@@ -432,7 +435,7 @@ namespace SledTuner
             if (!_ownDriver || _ownEmitter == null) { _prevThrottle = throttle; return; }
 
             // Snapping off the throttle with boost built up gives the "pssh".
-            if (_prevThrottle >= 0.5f && throttle < 0.2f && _pressure > 0.3f && _cooldown <= 0f)
+            if (!_turboBlown && _prevThrottle >= 0.5f && throttle < 0.2f && _pressure > 0.3f && _cooldown <= 0f)
             {
                 var pr = AkUnitySoundEngine.SetRTPCValue("gp_turbo_pressure", Mathf.Clamp01(_pressure) * 100f, _ownEmitter);
                 string evt = _fourStroke ? ReleaseFourStroke : ReleaseTwoStroke;
@@ -452,6 +455,129 @@ namespace SledTuner
                 _cooldown = 0.5f;
             }
             _prevThrottle = throttle;
+        }
+
+        // ---- wear and tear: a rough-running engine ------------------------------------------
+        // How strong it sounds (toned down 2026-12-07 after the owner found the first version a bit much):
+        // engine/exhaust volume during a misfire, its engine-note RPM dip, and how deep rough running flutters.
+        const float MisfireVolume = 0.3f, MisfireRpm = 0.85f, RoughDepth = 0.3f;
+        float _rough, _roughVol = 1f, _roughWritten = 1f, _roughNext, _listenersAt;
+        bool _misfireNow;
+        AkAudioListener[] _listeners = new AkAudioListener[0];
+        readonly System.Random _roughRng = new System.Random();
+
+        /// <summary>
+        /// Wear and tear sound. rough 0..1: the engine note keeps fluttering in volume (dirty plugs, tired engine).
+        /// misfire: the engine and exhaust cut out almost completely and the engine's RPM sound stumbles.
+        /// </summary>
+        public void SetRough(float rough, bool misfire)
+        {
+            _rough = Mathf.Clamp01(rough);
+            _misfireNow = misfire;
+        }
+
+        /// <summary>Every frame: engine/exhaust volume for roughness and misfires, on top of the exhaust part's volume.</summary>
+        void UpdateRough(bool running)
+        {
+            float now = Time.unscaledTime;
+            float target = 1f;
+            if (running && _misfireNow) target = MisfireVolume;
+            else if (running && _rough > 0f)
+            {
+                if (now >= _roughNext)
+                {
+                    _roughNext = now + 0.05f + (float)_roughRng.NextDouble() * 0.09f;
+                    _roughVol = 1f - (float)_roughRng.NextDouble() * _rough * RoughDepth;
+                }
+                target = _roughVol;
+            }
+            float vol = Mathf.Clamp(1f + _loudPct / 100f, 0.1f, 3f) * target;
+            if (Math.Abs(vol - _roughWritten) < 0.01f) return;
+            _roughWritten = vol;
+            if (now >= _listenersAt)
+            {
+                _listenersAt = now + 2f;
+                _listeners = UnityEngine.Object.FindObjectsByType<AkAudioListener>(FindObjectsSortMode.None);
+            }
+            FastVolume(_engineGo, vol);
+            FastVolume(_exhaustGo, vol);
+        }
+
+        /// <summary>The engine's sound object (wear smoke comes out here).</summary>
+        public GameObject EngineObject { get { return _engineGo; } }
+
+        /// <summary>Blown turbo: the game's turbo release at full pressure, a big hiss. Works with part sounds off too.</summary>
+        public void BreakdownHiss()
+        {
+            if (!_attached || _broken || _engineGo == null) return;
+            try { DoHiss(); }
+            catch (Exception ex) { _log("Part sounds: blown-turbo hiss failed: " + ex.Message); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void DoHiss()
+        {
+            AkUnitySoundEngine.SetRTPCValue("gp_turbo_pressure", 100f, _engineGo);
+            uint id = AkUnitySoundEngine.PostEvent(_fourStroke ? ReleaseFourStroke : ReleaseTwoStroke, _engineGo);
+            _log("Part sounds: blown-turbo hiss " + (id != 0 ? "played" : "NOT played (sound bank not loaded?)") + ".");
+        }
+
+        bool _turboBlown, _loggedBlownDrain;
+
+        /// <summary>Blown turbo: no boost builds, so there's no blow-off "pssh" or whistle until it's replaced.</summary>
+        public void SetTurboBlown(bool blown)
+        {
+            if (blown && !_turboBlown) _loggedBlownDrain = false;
+            _turboBlown = blown;
+        }
+
+        /// <summary>
+        /// Called after every script's Update: during a misfire, pull the engine sound's RPM down so it stumbles;
+        /// with a blown turbo, empty the game turbo's boost so its blow-off has nothing to release.
+        /// </summary>
+        public void LateUpdate()
+        {
+            if (!_attached || _broken || _engineGo == null) return;
+            try
+            {
+                if (_turboBlown) DoDrainTurbo();
+                if (_misfireNow && _rpm >= 100f) DoMisfireRpm();
+            }
+            catch (Exception ex) { Fail("misfire sound", ex); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void DoDrainTurbo()
+        {
+            _pressure = 0f; // the mod's own blow-off (turbo parts on a non-turbo sled)
+            var turbo = ActiveGameTurbo();
+            bool drained = turbo != null && _pressureField != null;
+            if (drained) _pressureField.SetValue(turbo, 0f);
+            if (!_loggedBlownDrain)
+            {
+                _loggedBlownDrain = true;
+                _log("Part sounds: blown turbo, " + (drained ? "game turbo boost held at 0 (no blow-off)."
+                     : turbo == null ? "no game turbo script, the mod's own blow-off is off."
+                     : "game boost field not found, its blow-off may still play."));
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void DoMisfireRpm()
+        {
+            float raw; int type = 2;
+            AkUnitySoundEngine.GetRTPCValue("gp_RPM", _engineGo, 0u, out raw, ref type);
+            if (raw > 0f) AkUnitySoundEngine.SetRTPCValue("gp_RPM", raw * MisfireRpm, _engineGo);
+        }
+
+        /// <summary>Volume change without logging, for changes many times a second.</summary>
+        void FastVolume(GameObject go, float volume)
+        {
+            if (go == null || go.GetComponent<AkGameObj>() == null) return;
+            ulong emitter = AkUnitySoundEngine.GetAkGameObjectID(go);
+            foreach (var listener in _listeners)
+                if (listener != null)
+                    AkUnitySoundEngine.SetGameObjectOutputBusVolume(emitter, listener.GetAkGameObjectID(), volume);
         }
 
         // ---- volume -----------------------------------------------------------------
