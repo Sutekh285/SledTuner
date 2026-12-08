@@ -57,6 +57,12 @@ Tuned sleds wear faster. A short message at the top of the screen warns you when
 Stop the sled to **Replace** a part (or **Replace all**). A **Wear speed** slider (x0.25 to x3) sets how fast it all
 happens. Condition and distance are saved per sled.
 
+**Lights**: upgrades for night riding, saved per sled.
+- **Headlight**: brightness, reach, beam width and aim (up or down) for the sled's own headlight.
+- **Helmet light**: a light on the rider's helmet that comes on with the headlight and turns with your head, with its
+  own brightness, reach and width. There's no lamp model, just the light.
+- **F9** stock mode puts the headlight back to stock and turns the helmet light off. **Lights to stock** resets this tab.
+
 **Timer**: best times for Stock and Tuned on this sled, recent runs, km/h or mph.
 
 **Settings**: part sounds, the boost gauge, the sled's stock hp/RPM rating, and troubleshooting (wrong sled, Dump fields,

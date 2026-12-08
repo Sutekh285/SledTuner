@@ -28,6 +28,10 @@ namespace SledTuner
         public readonly Dictionary<string, string> Parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>Wear and tear: part condition in percent (WearEngine=87.5 ...) and WearKm. Not touched by ResetAll.</summary>
         public readonly Dictionary<string, float> Wear = new Dictionary<string, float>();
+        /// <summary>Lights: headlight brightness, reach and beam width (1 = stock), aim in degrees (+ = up); the helmet light
+        /// (on/off) and its brightness, reach and width (1 = normal).</summary>
+        public float LightBright = 1f, LightReach = 1f, LightWidth = 1f, LightAim, HelmetBright = 1f, HelmetReach = 1f, HelmetWidth = 1f;
+        public bool Helmet;
 
         public TuneProfile()
         {
@@ -49,6 +53,14 @@ namespace SledTuner
             ClutchEngage = ClutchHookup = ClutchFeather = 0f;
             Overrides.Clear();
             Parts.Clear();
+            ResetLights();
+        }
+
+        public void ResetLights()
+        {
+            LightBright = LightReach = LightWidth = HelmetBright = HelmetReach = HelmetWidth = 1f;
+            LightAim = 0f;
+            Helmet = false;
         }
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -75,6 +87,14 @@ namespace SledTuner
                 if (c != StatCategory.Power)
                     lines.Add(c + "=" + Get(c).ToString("0.###", Inv));
             lines.Add("Weight=" + WeightMult.ToString("0.###", Inv));
+            lines.Add("LightBright=" + LightBright.ToString("0.##", Inv));
+            lines.Add("LightReach=" + LightReach.ToString("0.##", Inv));
+            lines.Add("LightWidth=" + LightWidth.ToString("0.##", Inv));
+            lines.Add("LightAim=" + LightAim.ToString("0.#", Inv));
+            lines.Add("Helmet=" + (Helmet ? "1" : "0"));
+            lines.Add("HelmetBright=" + HelmetBright.ToString("0.##", Inv));
+            lines.Add("HelmetReach=" + HelmetReach.ToString("0.##", Inv));
+            lines.Add("HelmetWidth=" + HelmetWidth.ToString("0.##", Inv));
             foreach (var kv in Parts)
                 lines.Add("part:" + kv.Key + "=" + kv.Value);
             foreach (var kv in Wear)
@@ -116,6 +136,14 @@ namespace SledTuner
                 else if (key == "ClutchEngage") p.ClutchEngage = val;
                 else if (key == "ClutchHookup") p.ClutchHookup = val;
                 else if (key == "ClutchFeather") p.ClutchFeather = val;
+                else if (key == "LightBright") p.LightBright = Clamp(val, 0.25f, 4f);
+                else if (key == "LightReach") p.LightReach = Clamp(val, 0.25f, 4f);
+                else if (key == "LightWidth") p.LightWidth = Clamp(val, 0.25f, 3f);
+                else if (key == "LightAim") p.LightAim = Clamp(val, -20f, 20f);
+                else if (key == "Helmet") p.Helmet = val >= 0.5f;
+                else if (key == "HelmetBright") p.HelmetBright = Clamp(val, 0.25f, 4f);
+                else if (key == "HelmetReach") p.HelmetReach = Clamp(val, 0.25f, 4f);
+                else if (key == "HelmetWidth") p.HelmetWidth = Clamp(val, 0.25f, 3f);
                 else if (key.StartsWith("Wear", StringComparison.Ordinal)) p.Wear[key] = val;
                 else
                 {
@@ -125,5 +153,7 @@ namespace SledTuner
             }
             return p;
         }
+
+        static float Clamp(float v, float min, float max) { return v < min ? min : v > max ? max : v; }
     }
 }

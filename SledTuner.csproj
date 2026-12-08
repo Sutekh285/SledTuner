@@ -57,6 +57,10 @@
       <HintPath>$(ManagedPath)\UnityEngine.ParticleSystemModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.AnimationModule" Condition="Exists('$(ManagedPath)\UnityEngine.AnimationModule.dll')">
+      <HintPath>$(ManagedPath)\UnityEngine.AnimationModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.UIModule" Condition="Exists('$(ManagedPath)\UnityEngine.UIModule.dll')">
       <HintPath>$(ManagedPath)\UnityEngine.UIModule.dll</HintPath>
       <Private>false</Private>

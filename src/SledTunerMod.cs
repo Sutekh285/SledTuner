@@ -15,9 +15,9 @@ namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "1.1.3";
+        public const string Version = "1.2.0";
 
-        enum Tab { Parts, Tuning, Wear, Timer, Settings }
+        enum Tab { Parts, Tuning, Wear, Lights, Timer, Settings }
 
         const int WindowId = 0x51ED7;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -65,6 +65,8 @@ namespace SledTuner
         // Wear and tear (Settings switch, off by default). Condition is saved per sled in its .cfg.
         WearTracker _wear;
         WearSmoke _smoke;
+        // Lights: headlight sliders and the helmet light, saved per sled.
+        SledLights _lights;
         bool _wearOn;
         float _wearSpeed = 1f, _wearSaveAt, _wearLogAt;
         bool _timerOn = true, _gaugeOn = true, _gaugeHud = true;
@@ -96,6 +98,7 @@ namespace SledTuner
             _brand = new BrandGauge(msg => LoggerInstance.Msg(msg), msg => LoggerInstance.Warning(msg));
             _wear = new WearTracker(ShowWearHint, OnBreakdown);
             _smoke = new WearSmoke(msg => LoggerInstance.Msg(msg));
+            _lights = new SledLights(msg => LoggerInstance.Msg(msg));
             LoadSettings();
             LoggerInstance.Msg(ModioInstallFix.Apply(HarmonyInstance));
             LoggerInstance.Msg("Sled Tuner loaded with " + _catalog.Sum(c => c.Parts.Count - 1) +
@@ -158,11 +161,19 @@ namespace SledTuner
         {
             // Misfire: engine sound RPM stumble (SetRough is 0 with part sounds off). Blown turbo: no boost to blow off.
             if (_sledBody != null) _audio.LateUpdate();
+            // Lights after the game's own scripts, so our headlight values win.
+            if (_sledBody != null)
+            {
+                var p = _profile;
+                _lights.LateUpdate(_stockMode, p.LightBright, p.LightReach, p.LightWidth, p.LightAim,
+                                   p.Helmet, p.HelmetBright, p.HelmetReach, p.HelmetWidth);
+            }
         }
 
         public override void OnGUI()
         {
             FlushBuildLog();
+            FlushLightsLog();
             var e = Event.current;
             if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F8)
             {
@@ -383,6 +394,7 @@ namespace SledTuner
             if (_profile.StockRpm <= 0f)
                 _profile.StockRpm = _vehicle != null && _vehicle.MaxRpm > 0f ? _vehicle.MaxRpm : PartsCatalog.GuessStockRpm(_sledName);
             _audio.Attach(root, _vehicle);
+            _lights.Attach(root, rb.transform);
             FindFuel(root);
             LoggerInstance.Msg(_clutch.Attach(root));
             _wear.Load(_profile.Wear);
@@ -403,6 +415,7 @@ namespace SledTuner
             _audio.Detach();
             _clutch.Detach();
             _smoke.Detach();
+            _lights.Detach();
             _fuelCtrl = null;
             _fuelUsage = _fuelEnabled = null;
             _stockMode = false; // the next sled starts with its build on
@@ -901,6 +914,7 @@ namespace SledTuner
                 case Tab.Parts: DrawPartsTab(totals); break;
                 case Tab.Tuning: DrawTuningTab(totals); break;
                 case Tab.Wear: DrawWearTab(); break;
+                case Tab.Lights: DrawLightsTab(); break;
                 case Tab.Timer: DrawTimerTab(); break;
                 case Tab.Settings: DrawSettingsTab(totals); break;
             }
@@ -997,6 +1011,7 @@ namespace SledTuner
             TabButton("Parts", Tab.Parts);
             TabButton("Tuning", Tab.Tuning);
             TabButton("Wear", Tab.Wear);
+            TabButton("Lights", Tab.Lights);
             TabButton("Timer", Tab.Timer);
             TabButton("Settings", Tab.Settings);
             GUILayout.FlexibleSpace();
@@ -1454,6 +1469,78 @@ namespace SledTuner
         }
 
         bool _wearTest;
+
+        // ---- lights tab ------------------------------------------------------------
+        void DrawLightsTab()
+        {
+            var p = _profile;
+            SectionHead("HEADLIGHT");
+            if (!_lights.HasHeadlight)
+                GUILayout.Label("<color=#FF8866>This sled's headlight wasn't found, so these sliders won't change anything.</color>", _small);
+            else
+                GUILayout.Label("<color=#FFFFFF>Stock beam: " + _lights.StockRange.ToString("0", Inv) + " m reach, " +
+                                _lights.StockAngle.ToString("0", Inv) + "° wide. Turn the headlight on to see it.</color>", _small);
+            if (PercentSlider("Brightness", ref p.LightBright, 0.25f, 3f)) LightsChanged();
+            if (PercentSlider("Reach", ref p.LightReach, 0.5f, 3f)) LightsChanged();
+            if (PercentSlider("Beam width", ref p.LightWidth, 0.5f, 2f)) LightsChanged();
+            float aim = p.LightAim;
+            if (ValueSlider("Aim\n<size=10><color=#FFFFFF>+ up, − down</color></size>", ref aim, -10f, 10f, 1f, Signed0(aim) + "°"))
+            { p.LightAim = aim; LightsChanged(); }
+
+            SectionHead("HELMET LIGHT");
+            if (!_lights.HasHead)
+                GUILayout.Label("<color=#FF8866>The rider's head wasn't found on this sled, so there's no helmet light.</color>", _small);
+            bool helmet = GUILayout.Toggle(p.Helmet, " Helmet light (comes on with the headlight, turns with your head)");
+            if (helmet != p.Helmet) Defer(() => { _profile.Helmet = helmet; LightsChanged(); }); // shows/hides its sliders
+            if (p.Helmet)
+            {
+                if (PercentSlider("Brightness", ref p.HelmetBright, 0.25f, 3f)) LightsChanged();
+                if (PercentSlider("Reach", ref p.HelmetReach, 0.5f, 3f)) LightsChanged();
+                if (PercentSlider("Beam width", ref p.HelmetWidth, 0.5f, 2.5f)) LightsChanged();
+            }
+            if (_stockMode)
+                GUILayout.Label("<color=#66CCFF>Running stock (F9): the headlight is stock and the helmet light is off.</color>", _small);
+
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Lights to stock", _button, GUILayout.Width(120))) Defer(() => { _profile.ResetLights(); LightsChanged(); });
+            GUILayout.EndHorizontal();
+        }
+
+        /// <summary>A multiplier slider shown in percent (1 = 100%). Its "0" button means back to 100%.</summary>
+        bool PercentSlider(string label, ref float mult, float min, float max)
+        {
+            float pct = Mathf.Round(mult * 100f);
+            if (!ValueSlider(label, ref pct, min * 100f, max * 100f, 5f, pct.ToString("0", Inv) + "%")) return false;
+            mult = pct <= 0f ? 1f : pct / 100f;
+            return true;
+        }
+
+        string _lastLightsLog;
+
+        void LightsChanged()
+        {
+            _saveAt = Time.unscaledTime + 1.5f;
+            var p = _profile;
+            string line = "Lights on " + _sledName + ": headlight brightness " + Pct100(p.LightBright) + ", reach " + Pct100(p.LightReach) +
+                          ", width " + Pct100(p.LightWidth) + ", aim " + Signed0(p.LightAim) + "°; helmet light " +
+                          (p.Helmet ? "on (brightness " + Pct100(p.HelmetBright) + ", reach " + Pct100(p.HelmetReach) + ", width " + Pct100(p.HelmetWidth) + ")" : "off");
+            _pendingLightsLog = line;
+        }
+
+        string _pendingLightsLog;
+
+        /// <summary>Logs the light settings once a slider is let go.</summary>
+        void FlushLightsLog()
+        {
+            if (_pendingLightsLog == null || GUIUtility.hotControl != 0) return;
+            if (_pendingLightsLog != _lastLightsLog) LoggerInstance.Msg(_pendingLightsLog);
+            _lastLightsLog = _pendingLightsLog;
+            _pendingLightsLog = null;
+        }
+
+        static string Pct100(float m) { return Mathf.RoundToInt(m * 100f) + "%"; }
 
         void RepairWear(WearTracker.Part p)
         {

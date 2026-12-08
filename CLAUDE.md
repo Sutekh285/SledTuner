@@ -392,6 +392,14 @@ how the sled is used, with only small hints first.
   particle material with its texture swapped for the dot. The game's own "Smoke (2)" (matDiscoveryPointFound) material
   was tried in 1.1.0 and drew as squares (flipbook sheet), so game smoke materials are no longer used (1.1.1).
   `DontUnloadUnusedAsset`, rebuilt if lost. Confirmed in game 1.1.1: smoke looks right, the hiss plays.
+- Lights (1.2.0, `src/SledLights.cs`, Lights tab, untested in game): the game's `HeadLight` MonoBehaviour (on
+  `SnowmobileControllerBase.headLightController`) holds the spot `Light` in an obfuscated field (found by type); settings
+  come from `HeadLightScriptableObject.headLightSettings` (intensity, range, cookie, position/rotation). The on/off state is
+  `SnowmobileController.isHeadlightOn`. Values are scaled in OnLateUpdate; a value that differs from what we wrote last is
+  taken as the game's new stock (it fades the light with `intensityCurve`). Helmet light: spot `Light` on the humanoid
+  Animator's head bone (or a bone named head, or the nearest humanoid within 4 m), aimed like the headlight when made,
+  no shadows. Profile keys LightBright/Reach/Width/Aim, Helmet, HelmetBright/Reach/Width; ResetAll resets them too.
+  Needs the `UnityEngine.AnimationModule` reference. Log line "Lights: headlight ..., rider head ...".
 - Blown turbo sound (1.1.2): the game's turbo script still blew off after a blowout. `SledAudio.SetTurboBlown` (set every
   frame from UpdateWear, also with part sounds off, not in F9 stock) makes `LateUpdate` write 0 to the game turbo's boost
   field (`_pressureField`) after every script's Update, and skips the mod's own blow-off. Logs "Part sounds: blown
