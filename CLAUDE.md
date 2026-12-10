@@ -300,7 +300,7 @@ brands, visible bags/cans, or model-based tunnel cuts). Build order agreed:
 2. **Light tweaks:** longer reach/brightness/aim for the sled headlight (find the game's headlight `Light` on the sled).
 3. **Helmet light**, if possible: a spot light parented to the rider's head bone, using the headlight switch.
 
-Also next update: make the panel key configurable (another popular pack, Rude Tunes, also opens on F8).
+Panel key: stays **F8** (owner's decision 2026-12-09, even though Rude Tunes also opens on F8). Don't make it configurable.
 Other code-only ideas left for later: garage-style orbit preview of the sled, part recolouring, pitch/roll and air
 control sliders, tunnel bag contents as weight, first-person camera tweaks. Don't copy other mods' code, models or names.
 Note: Sledders wasn't installed on the work PC on 2026-12-07, so start these on a PC with the game.
