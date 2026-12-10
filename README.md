@@ -54,8 +54,21 @@ light-throttle pull). Part bonuses stack on top of these. **Advanced** gives any
 - **Overheating** shows as white steam.
 
 Tuned sleds wear faster. A short message at the top of the screen warns you when a part gets to half and to a quarter.
-Stop the sled to **Replace** a part (or **Replace all**). A **Wear speed** slider (x0.25 to x3) sets how fast it all
-happens. Condition and distance are saved per sled.
+A **Wear speed** slider (x0.25 to x3) sets how fast it all happens. Condition and distance are saved per sled.
+
+**Repairs: garage and trailside**
+- **In the garage**: when you take a sled out of the game's garage, you can **Replace** any part (or **Replace all**) for
+  the next 2 minutes, as long as you stay near where it spawned. The garage also packs your spares.
+- **On the trail**: stop and use **Fix with spare**. It needs the **tool roll** and one spare, and takes a while (a bar at
+  the top counts down; moving cancels it and keeps the spare):
+  - spare belt: 30 s, belt back to new (also fixes a snapped belt)
+  - spark plug set: 15 s, plugs back to new
+  - turbo seal kit: 45 s, a worn turbo back to 60% (a blown turbo needs the garage)
+- **Garage only**: the engine, shocks and a blown turbo.
+- **Spares in the tunnel bag**: set how many of each the garage packs (tool roll, up to 2 belts, 3 plug sets, 2 seal
+  kits). They add weight in the middle of the tunnel, just behind the seat, where riders strap them: tool roll
+  3 kg, belt 2 kg, plug set 0.5 kg, seal kit 1 kg. A new sled carries the tool roll, a
+  belt and a plug set.
 
 **Lights**: upgrades for night riding, saved per sled.
 - **Headlight**: brightness, reach, beam width and aim (up or down) for the sled's own headlight.

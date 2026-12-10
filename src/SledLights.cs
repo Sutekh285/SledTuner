@@ -40,6 +40,18 @@ namespace SledTuner
         public bool HasHead { get { return _headBone != null; } }
         public bool HelmetOn { get { return _helmet != null && _helmet.enabled; } }
         public float StockRange { get { return _baseRange; } }
+
+        /// <summary>Which way the sled faces (the headlight's direction, level with the sled), or zero without a headlight.</summary>
+        public Vector3 HeadlightForward
+        {
+            get
+            {
+                if (_head == null || !_head) return Vector3.zero;
+                Vector3 up = _sled != null ? _sled.up : Vector3.up;
+                Vector3 f = Vector3.ProjectOnPlane(_head.transform.forward, up);
+                return f.sqrMagnitude > 0.01f ? f.normalized : Vector3.zero;
+            }
+        }
         public float StockAngle { get { return _baseAngle; } }
 
         public void Attach(GameObject root, Transform sledBody)

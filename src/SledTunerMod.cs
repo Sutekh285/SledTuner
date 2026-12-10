@@ -15,7 +15,7 @@ namespace SledTuner
 {
     public class SledTunerMod : MelonMod
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.1";
 
         enum Tab { Parts, Tuning, Wear, Lights, Timer, Settings }
 
@@ -43,6 +43,8 @@ namespace SledTuner
         string _sledName;
         float _originalMass;
         readonly Dictionary<int, float> _stockMass = new Dictionary<int, float>(); // first-seen mass per rigidbody
+        readonly Dictionary<int, Vector3> _stockCom = new Dictionary<int, Vector3>(); // first-seen balance point per rigidbody
+        Vector3 _originalCom;
         List<TunableStat> _stats = new List<TunableStat>();
         TuneProfile _profile = new TuneProfile();
 
@@ -65,6 +67,8 @@ namespace SledTuner
         // Wear and tear (Settings switch, off by default). Condition is saved per sled in its .cfg.
         WearTracker _wear;
         WearSmoke _smoke;
+        readonly SpareKit _spares = new SpareKit();
+        int _lastRootId; // a different sled object = fresh out of the game's garage
         // Lights: headlight sliders and the helmet light, saved per sled.
         SledLights _lights;
         bool _wearOn;
@@ -257,7 +261,8 @@ namespace SledTuner
 
         float TunedMass(PartTotals t)
         {
-            return Mathf.Max(20f, _originalMass * _profile.WeightMult + t.Kg);
+            // Spares in the tunnel bag weigh something too (wear and tear on).
+            return Mathf.Max(20f, _originalMass * _profile.WeightMult + t.Kg + (_wearOn ? _spares.TotalKg : 0f));
         }
 
         // ---- sled discovery ---------------------------------------------------
@@ -383,6 +388,10 @@ namespace SledTuner
             if (!_stockMass.TryGetValue(rb.GetInstanceID(), out stockMass))
                 _stockMass[rb.GetInstanceID()] = stockMass = rb.mass;
             _originalMass = stockMass;
+            Vector3 stockCom;
+            if (!_stockCom.TryGetValue(rb.GetInstanceID(), out stockCom))
+                _stockCom[rb.GetInstanceID()] = stockCom = rb.centerOfMass;
+            _originalCom = stockCom;
             _stats = StatScanner.Scan(root);
             // The rev limiter is a hidden copy of the sled's maxRpm made at spawn; find it by its value.
             if (_vehicle != null && _vehicle.MaxRpm > 0f)
@@ -398,6 +407,15 @@ namespace SledTuner
             FindFuel(root);
             LoggerInstance.Msg(_clutch.Attach(root));
             _wear.Load(_profile.Wear);
+            _spares.Load(_profile.Wear);
+            // Picking a sled in the game's garage spawns a new sled object; a respawn moves the same one.
+            if (root.GetInstanceID() != _lastRootId)
+            {
+                _lastRootId = root.GetInstanceID();
+                _spares.EnterGarage(rb.position);
+                if (_wearOn) { _spares.Restock(); _saveAt = Time.unscaledTime + 2f; }
+                if (_wearOn) LoggerInstance.Msg("Garage: fresh sled, garage repairs open for 2 min near here. " + _spares.Summary());
+            }
             _wearSaveAt = Time.unscaledTime + 10f;
             if (_wearOn) { SetWearInputs(Totals()); LoggerInstance.Msg(_wear.Summary()); AttachSmoke(); }
             ApplyAll();
@@ -465,6 +483,7 @@ namespace SledTuner
                 else _audio.SetRough(0f, false);
                 // A blown turbo makes no boost, so no blow-off either (with part sounds off too; not in F9 stock).
                 _audio.SetTurboBlown(_wear.TurboBlown && !_stockMode);
+                UpdateTrailFix(Time.deltaTime);
                 // Smoke: leaking turbo seals, a blown turbo, steam when overheating.
                 _smoke.Update(Time.deltaTime, rpm > 500f, _wear.EngineLoad, _wear.SealsLeaking, _wear.TurboBlown, _wear.Heat);
                 if (now >= _wearSaveAt)
@@ -484,6 +503,76 @@ namespace SledTuner
                 }
             }
             catch (Exception ex) { LoggerInstance.Warning("Wear and tear switched off after an error: " + ex.Message); _wearOn = false; ApplyAll(); }
+        }
+
+        // ---- spares and trailside repairs ----------------------------------------------
+        /// <summary>Counts a trailside job down while the sled stays put; moving cancels it (the spare isn't used).</summary>
+        void UpdateTrailFix(float dt)
+        {
+            if (_spares.Job == null) return;
+            var p = _spares.Job.Value;
+            if (_sledBody.linearVelocity.magnitude > 1f)
+            {
+                _spares.CancelJob();
+                _toast = "<color=#FF8866><b>REPAIR STOPPED</b></color>   The sled moved. Stop to start it again; the spare wasn't used.";
+                _toastUntil = Time.unscaledTime + 4f;
+                LoggerInstance.Msg("Trailside: " + WearTracker.Name(p).ToLowerInvariant() + " repair stopped (the sled moved).");
+                return;
+            }
+            var done = _spares.Tick(dt);
+            if (done == null)
+            {
+                _toast = "<color=#FFED1A><b>REPAIRING</b></color>   " + JobText(p) + "…  " + Mathf.CeilToInt(_spares.JobLeft) + " s";
+                _toastUntil = Time.unscaledTime + 0.5f;
+                return;
+            }
+            _spares.Use(SpareKit.SpareFor(p).Value);
+            if (p == WearTracker.Part.Turbo)
+                _wear.SetHealth(p, Mathf.Max(_wear.Health(p), SpareKit.SealsRestore));
+            else _wear.Repair(p);
+            Changed();
+            _toast = "<color=#66DD66><b>FIXED</b></color>   " + JobDone(p);
+            _toastUntil = Time.unscaledTime + 4f;
+            LoggerInstance.Msg("Trailside: " + JobDone(p) + " " + _wear.Summary() + ". " + _spares.Summary());
+        }
+
+        static string JobText(WearTracker.Part p)
+        {
+            return p == WearTracker.Part.Belt ? "Changing the drive belt" : p == WearTracker.Part.Plugs ? "Changing the spark plugs" : "Fitting new turbo seals";
+        }
+
+        static string JobDone(WearTracker.Part p)
+        {
+            return p == WearTracker.Part.Belt ? "New drive belt on." : p == WearTracker.Part.Plugs ? "New spark plugs in."
+                 : "New turbo seals fitted (turbo back to " + Mathf.RoundToInt(SpareKit.SealsRestore * 100f) + "%).";
+        }
+
+        /// <summary>Why a trailside fix can't start right now, or null if it can.</summary>
+        string TrailFixBlocked(WearTracker.Part p, bool stopped)
+        {
+            var spare = SpareKit.SpareFor(p);
+            if (spare == null || (p == WearTracker.Part.Turbo && _wear.TurboBlown)) return "garage only";
+            float h = _wear.Health(p);
+            bool snapped = p == WearTracker.Part.Belt && _wear.BeltSnapped;
+            if (p == WearTracker.Part.Turbo ? h >= SpareKit.SealsRestore : h >= 0.995f && !snapped) return "";
+            if (_spares.Job != null) return "busy";
+            if (_spares.Have(SpareKit.Kind.Tools) == 0) return "no tools";
+            if (_spares.Have(spare.Value) == 0) return "no spare";
+            if (!stopped) return "stop first";
+            return null;
+        }
+
+        void StartTrailFix(WearTracker.Part p)
+        {
+            _spares.StartJob(p);
+            LoggerInstance.Msg("Trailside: " + JobText(p).ToLowerInvariant() + " (" + SpareKit.JobSeconds(p).ToString("0", Inv) + " s).");
+        }
+
+        void SetCarry(SpareKit.Kind k, int n)
+        {
+            _spares.SetCarry(k, n);
+            if (_sledBody != null && _spares.InGarage(_sledBody.position)) _spares.Restock();
+            Changed(); // weight
         }
 
         void AttachSmoke()
@@ -533,6 +622,7 @@ namespace SledTuner
                 s.Set(s.Original * m);
             }
             _sledBody.mass = TunedMass(t);
+            SetBalance(t);
             _clutch.Apply(t.Engage + _profile.ClutchEngage, t.HookupPct + _profile.ClutchHookup, t.FeatherPct + _profile.ClutchFeather,
                           _wearOn ? _wear.ClutchLateRpm : 0f);
             LogBuild(t);
@@ -573,11 +663,48 @@ namespace SledTuner
             LoggerInstance.Msg(line);
         }
 
+        // Spares and tools sit in the middle of the tunnel (where riders strap them), just behind the seat:
+        // this far behind and above the sled's stock balance point.
+        const float BagBack = 0.7f, BagUp = 0.3f;
+
+        /// <summary>
+        /// Spares are carried mid-tunnel, so their weight goes there: the balance point moves back by
+        /// bag kg x distance / total kg (5.5 kg on a 238 kg sled: under 2 cm). Parts' weight stays spread evenly.
+        /// </summary>
+        void SetBalance(PartTotals t)
+        {
+            float bag = _wearOn ? _spares.TotalKg : 0f;
+            if (bag <= 0f) { SetCom(_originalCom); return; }
+            // Which way is back, in the body's own axes: opposite the headlight, else opposite the body's forward.
+            Vector3 fwd = _lights.HeadlightForward;
+            if (fwd == Vector3.zero) fwd = _sledBody.transform.forward;
+            Vector3 back = _sledBody.transform.InverseTransformDirection(-fwd).normalized;
+            Vector3 up = _sledBody.transform.InverseTransformDirection(_sledBody.transform.up);
+            Vector3 bagPos = _originalCom + back * BagBack + up * BagUp;
+            float rest = TunedMass(t) - bag;
+            var com = (_originalCom * rest + bagPos * bag) / (rest + bag);
+            SetCom(com);
+            if (Math.Abs(bag - _loggedBag) > 0.01f)
+            {
+                _loggedBag = bag;
+                LoggerInstance.Msg("Spares: " + bag.ToString("0.#", Inv) + " kg in the tunnel bag, balance point " +
+                                   (Vector3.Dot(com - _originalCom, back) * 100f).ToString("0.#", Inv) + " cm further back.");
+            }
+        }
+
+        float _loggedBag;
+
+        void SetCom(Vector3 com)
+        {
+            if (_sledBody == null || (_sledBody.centerOfMass - com).sqrMagnitude < 1e-6f) return;
+            _sledBody.centerOfMass = com;
+        }
+
         void RestoreAll()
         {
             foreach (var s in _stats)
                 if (s.Alive) s.Set(s.Original);
-            if (_sledBody != null) _sledBody.mass = _originalMass;
+            if (_sledBody != null) { _sledBody.mass = _originalMass; SetCom(_originalCom); }
             _clutch.Restore();
             SetFuel(1f);
             _audio.Restore();
@@ -816,7 +943,7 @@ namespace SledTuner
         {
             if (_saveAt < 0f || _sledName == null) { _saveAt = -1f; return; }
             _saveAt = -1f;
-            if (_wearOn) _wear.Save(_profile.Wear);
+            if (_wearOn) { _wear.Save(_profile.Wear); _spares.Save(_profile.Wear); }
             try { _profile.Save(TuneProfile.FileFor(_dataDir, _sledName)); }
             catch (Exception ex) { LoggerInstance.Warning("Could not save settings: " + ex.Message); }
         }
@@ -1361,9 +1488,9 @@ namespace SledTuner
         void SetWearOn(bool on)
         {
             if (on == _wearOn) return;
-            if (!on) _wear.Save(_profile.Wear); // keep the condition for when it's switched back on
+            if (!on) { _wear.Save(_profile.Wear); _spares.Save(_profile.Wear); } // kept for when it's switched back on
             _wearOn = on;
-            if (on) { _wear.Load(_profile.Wear); SetWearInputs(Totals()); if (_sledBody != null) AttachSmoke(); }
+            if (on) { _wear.Load(_profile.Wear); _spares.Load(_profile.Wear); SetWearInputs(Totals()); if (_sledBody != null) AttachSmoke(); }
             else { _smoke.Detach(); _audio.SetRough(0f, false); _audio.SetTurboBlown(false); }
             SaveSettings();
             Changed();
@@ -1382,25 +1509,51 @@ namespace SledTuner
             if (_sledBody == null) { GUILayout.Label("Get on a sled to see its condition.", _small); return; }
 
             bool stopped = _sledBody.linearVelocity.magnitude < 1f;
+            bool garage = _spares.InGarage(_sledBody.position);
+            if (garage)
+                GUILayout.Label("<color=#66DD66><b>IN THE GARAGE</b></color>  <color=#FFFFFF>Replace any part, and your spares are " +
+                                "filled up. Open for " + Mathf.CeilToInt(_spares.GarageSecondsLeft) + " s more, or until you ride off.</color>", _small);
+            else
+                GUILayout.Label("<color=#FFED1A><b>ON THE TRAIL</b></color>  <color=#FFFFFF>Stop to fix the belt, plugs or turbo seals " +
+                                "with your spares. The engine, shocks and a blown turbo need the garage: go to the game's garage and take " +
+                                "the sled out again.</color>", _small);
             SectionHead("CONDITION · " + _sledName);
             foreach (var p in WearTracker.All)
             {
                 if (p == WearTracker.Part.Turbo && !_wear.HasTurbo) continue;
                 float h = _wear.Health(p);
+                bool broken = (p == WearTracker.Part.Turbo && _wear.TurboBlown) || (p == WearTracker.Part.Belt && _wear.BeltSnapped);
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("<b>" + WearTracker.Name(p) + "</b>", _rich, GUILayout.Width(110));
                 HealthBar(h, 200f);
                 GUILayout.Label(Mathf.RoundToInt(h * 100f) + "%", _rich, GUILayout.Width(45));
-                GUI.enabled = stopped && h < 0.995f;
                 var part = p;
-                if (GUILayout.Button("Replace", _button, GUILayout.Width(80))) Defer(() => RepairWear(part));
-                GUI.enabled = true;
+                if (garage)
+                {
+                    GUI.enabled = stopped && (h < 0.995f || broken);
+                    if (GUILayout.Button("Replace", _button, GUILayout.Width(110))) Defer(() => RepairWear(part));
+                    GUI.enabled = true;
+                }
+                else if (_spares.Job == p)
+                    GUILayout.Label("<color=#FFED1A>fixing… " + Mathf.CeilToInt(_spares.JobLeft) + " s</color>", _rich, GUILayout.Width(110));
+                else
+                {
+                    string why = TrailFixBlocked(p, stopped);
+                    if (why == "") GUILayout.Label("", GUILayout.Width(110));
+                    else if (why == "garage only") GUILayout.Label("<color=#FFFFFF>garage only</color>", _rich, GUILayout.Width(110));
+                    else
+                    {
+                        GUI.enabled = why == null;
+                        if (GUILayout.Button(why ?? "Fix with spare", _button, GUILayout.Width(110))) Defer(() => StartTrailFix(part));
+                        GUI.enabled = true;
+                    }
+                }
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
-                bool broken = (p == WearTracker.Part.Turbo && _wear.TurboBlown) || (p == WearTracker.Part.Belt && _wear.BeltSnapped);
                 if (broken)
                     GUILayout.Label("<color=#FF4433><b>" + (p == WearTracker.Part.Turbo ? "BLOWN: no boost, down on power." : "SNAPPED: no drive.") +
-                                    "</b> Replace it.</color>", _small);
+                                    "</b> " + (p == WearTracker.Part.Turbo ? "Needs a new turbo at the garage." : "Fit a spare belt or get it to the garage.") +
+                                    "</color>", _small);
                 else if (h < 0.5f) GUILayout.Label("<color=#FF8866>" + WearTracker.Symptom(p, h < 0.25f) + "</color>", _small);
             }
             GUILayout.BeginHorizontal();
@@ -1414,13 +1567,42 @@ namespace SledTuner
             GUILayout.Space(6);
             GUILayout.BeginHorizontal();
             GUILayout.Label("<color=#FFFFFF>" + _wear.Km.ToString("0.0", Inv) + " km on this sled" +
-                            (stopped ? "" : "  ·  stop to replace parts") + "</color>", _small);
+                            (stopped ? "" : "  ·  stop to work on it") + "</color>", _small);
             GUILayout.FlexibleSpace();
-            GUI.enabled = stopped;
+            GUI.enabled = stopped && garage;
             if (GUILayout.Button("Replace all", _button, GUILayout.Width(100)))
                 Defer(() => { foreach (var p in WearTracker.All) RepairWear(p); });
             GUI.enabled = true;
             GUILayout.EndHorizontal();
+
+            // Spares in the tunnel bag: what you carry now, and how many the garage packs.
+            SectionHead("SPARES IN THE TUNNEL BAG · " + _spares.TotalKg.ToString("0.#", Inv) + " kg");
+            GUILayout.Label("<color=#FFFFFF>Set how many of each to carry; the garage packs the bag. Each trailside fix needs the tool " +
+                            "roll and uses one spare. Spares add weight.</color>", _small);
+            foreach (var k in SpareKit.All)
+            {
+                if (k == SpareKit.Kind.Seals && !_wear.HasTurbo) continue;
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("<b>" + SpareKit.Name(k) + "</b>", _rich, GUILayout.Width(130));
+                int have = _spares.Have(k), carry = _spares.Carry(k);
+                GUILayout.Label((have == 0 ? "<color=#FF8866>" : "<color=#FFFFFF>") + "in bag " + have + "</color>", _rich, GUILayout.Width(70));
+                GUILayout.Label("<color=#FFFFFF>pack</color>", _rich, GUILayout.Width(36));
+                var kind = k;
+                GUI.enabled = carry > 0;
+                if (GUILayout.Button("−", _button, GUILayout.Width(28))) Defer(() => SetCarry(kind, carry - 1));
+                GUI.enabled = true;
+                GUILayout.Label("<b>" + carry + "</b>", _rich, GUILayout.Width(20));
+                GUI.enabled = carry < SpareKit.Max(k);
+                if (GUILayout.Button("+", _button, GUILayout.Width(28))) Defer(() => SetCarry(kind, carry + 1));
+                GUI.enabled = true;
+                GUILayout.Label("<color=#FFFFFF>" + SpareKit.Kg(k).ToString("0.#", Inv) + " kg each" +
+                                (k == SpareKit.Kind.Tools ? "" : k == SpareKit.Kind.Seals
+                                    ? ", " + SpareKit.JobSeconds(WearTracker.Part.Turbo).ToString("0", Inv) + " s, turbo to " + Mathf.RoundToInt(SpareKit.SealsRestore * 100f) + "%"
+                                    : ", " + SpareKit.JobSeconds(k == SpareKit.Kind.Belt ? WearTracker.Part.Belt : WearTracker.Part.Plugs).ToString("0", Inv) + " s to fit") +
+                                "</color>", _small);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+            }
 
             SectionHead("WEAR SPEED");
             float speed = _wearSpeed;
@@ -1462,6 +1644,14 @@ namespace SledTuner
             GUI.enabled = !_wear.BeltSnapped;
             if (GUILayout.Button("Snap the belt", _button, GUILayout.Width(120))) Defer(() => _wear.Break(WearTracker.Part.Belt));
             GUI.enabled = true;
+            if (GUILayout.Button("Garage visit", _button, GUILayout.Width(110)))
+                Defer(() =>
+                {
+                    _spares.EnterGarage(_sledBody.position);
+                    _spares.Restock();
+                    Changed();
+                    LoggerInstance.Msg("Garage: visit from TESTING. " + _spares.Summary());
+                });
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.Label("<color=#FFFFFF>Riding, a turbo under 25% (seals leaking, light smoke) or a belt under 20% can break at any " +
@@ -1544,6 +1734,7 @@ namespace SledTuner
 
         void RepairWear(WearTracker.Part p)
         {
+            if (_spares.Job == p) _spares.CancelJob();
             _wear.Repair(p);
             Changed();
             LoggerInstance.Msg("Wear: replaced " + WearTracker.Name(p).ToLowerInvariant() + ". " + _wear.Summary());

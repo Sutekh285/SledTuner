@@ -392,6 +392,17 @@ how the sled is used, with only small hints first.
   particle material with its texture swapped for the dot. The game's own "Smoke (2)" (matDiscoveryPointFound) material
   was tried in 1.1.0 and drew as squares (flipbook sheet), so game smoke materials are no longer used (1.1.1).
   `DontUnloadUnusedAsset`, rebuilt if lost. Confirmed in game 1.1.1: smoke looks right, the hiss plays.
+- Spares and trailside repairs (1.3.0, `src/SpareKit.cs`, untested in game): the game has no "in garage" flag
+  (searched: only DriverGarageController/cosmetics UI, Respawnable, SpawnPointManager). Garage = a new sled root object
+  (`_lastRootId` in SelectCandidate; picking a sled in the garage spawns a new object, a shovel respawn moves the same one),
+  open 120 s and within 40 m of the spawn spot. Garage: Replace any part, restock bag to the loadout. Trail: tool roll +
+  spare, timed job (belt 30 s, plugs 15 s, seals 45 s → turbo 60%, not when blown), cancelled if speed > 1 m/s. Engine,
+  shocks, blown turbo: garage only. Spares weigh (3/2/0.5/1 kg) and go into TunedMass with wear on. 1.3.1: their
+  weight sits mid-tunnel (owner's call: where riders strap spares): `SetBalance` moves `rb.centerOfMass` toward a point
+  0.7 m behind / 0.3 m above the stock balance point (back = opposite the level headlight direction), restored in
+  RestoreAll. Stock COM is kept per rigidbody (`_stockCom`). Logs "Spares: X kg in the tunnel bag, balance point N cm
+  further back." The owner found 1.3.0 front heavy, but the log showed a track/shock swap at the same time. Keys WearCarry*/WearSpare*
+  in the sled's .cfg. TESTING has "Garage visit". Logs "Garage: ..." and "Trailside: ...".
 - Lights (1.2.0, `src/SledLights.cs`, Lights tab, untested in game): the game's `HeadLight` MonoBehaviour (on
   `SnowmobileControllerBase.headLightController`) holds the spot `Light` in an obfuscated field (found by type); settings
   come from `HeadLightScriptableObject.headLightSettings` (intensity, range, cookie, position/rotation). The on/off state is
