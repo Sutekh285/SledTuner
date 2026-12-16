@@ -287,9 +287,20 @@ and check each item below. All the log lines start with `[Sled_Tuner]`.
   `FuelManager.RefreshFuelUsage` sets `fuelUsageMultiplier` and `enableFuelConsumption`); 0.5.1 adopts the game's new
   value as stock whenever it changes. Confirmed in a fuel-on mode (see the fuel item above); the feel of faster burn
   and longer tanks is still to check.
-- Ideas not started yet: part pictures, clutch tuning, saved custom builds (planned for the next big update), an RPM slider.
+## Next features to build (owner's decision 2026-12-16, after 1.3.1)
 
-## Next up (decided 2026-12-07, after 1.0.0)
+Build these next, in this order:
+
+1. **Air control:** sliders for how strongly the rider's lean pitches and rolls the sled, on the ground and in the air
+   (100% = stock). Find the game's lean/pitch/roll input force on the sled scripts (Dump fields) and scale it like the
+   other handling values; F9 stock mode and Reset to stock put it back.
+2. **Saved custom builds:** name and save your own part setups per sled, next to the 5 preset builds (Stock, Bolt-ons,
+   Handling, Turbo, Full build). Load, rename/overwrite and delete them from the Parts tab.
+
+**Dropped** (owner's call 2026-12-16, don't build): garage-style orbit preview, part recolouring, first-person camera
+tweaks, part pictures. Tunnel bag weight is covered by the spares (1.3.x).
+
+## Earlier plan (decided 2026-12-07, after 1.0.0; all built in 1.1.0-1.3.1)
 
 The owner can't make 3D models, so only **code-only** features: nothing that needs new meshes (no new hoods, shock
 brands, visible bags/cans, or model-based tunnel cuts). Build order agreed:
@@ -301,9 +312,7 @@ brands, visible bags/cans, or model-based tunnel cuts). Build order agreed:
 3. **Helmet light**, if possible: a spot light parented to the rider's head bone, using the headlight switch.
 
 Panel key: stays **F8** (owner's decision 2026-12-09, even though Rude Tunes also opens on F8). Don't make it configurable.
-Other code-only ideas left for later: garage-style orbit preview of the sled, part recolouring, pitch/roll and air
-control sliders, tunnel bag contents as weight, first-person camera tweaks. Don't copy other mods' code, models or names.
-Note: Sledders wasn't installed on the work PC on 2026-12-07, so start these on a PC with the game.
+Don't copy other mods' code, models or names. Next features: see "Next features to build" above.
 
 ### Wear and tear design (agreed with the owner 2026-12-07)
 
