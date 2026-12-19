@@ -406,16 +406,19 @@ namespace SledTuner
             if (raw > 1.5f) _throttleScale = 100f;
             float throttle = Mathf.Clamp01(raw / _throttleScale);
 
-            // Make sure the throttle reading works, since our blow-off and boost estimate depend on it.
-            _engineOnTime += dt;
+            // Make sure the throttle reading works, since our own blow-off depends on it. Only counted while the mod's own
+            // blow-off is in use and the engine is revving well past idle, so sitting still with the engine running (or a
+            // stock-turbo sled, which uses the game's blow-off) doesn't raise a false warning.
+            float before = _engineOnTime;
+            if (_ownDriver && rpm > 5000f) _engineOnTime += dt;
             if (!_throttleSeen && throttle >= 0.5f)
             {
                 _throttleSeen = true;
                 _debug("Part sounds: throttle reading works (gp_throttle raw " + F(raw) + ", scale 0-" + F(_throttleScale) + ", rpm " + F(rpm) + ")");
             }
-            else if (!_throttleSeen && _engineOnTime > 30f && _engineOnTime - dt <= 30f)
-                _log("Part sounds: no throttle reading after 30 s with the engine running (last result " + rr + ", raw " + F(raw) +
-                     "). The mod's own blow-off and boost estimate can't work without it.");
+            else if (!_throttleSeen && _engineOnTime > 30f && before <= 30f)
+                _log("Part sounds: no throttle reading after 30 s of revving (last result " + rr + ", raw " + F(raw) +
+                     "). The mod's own blow-off can't work without it.");
 
             // Boost builds with throttle and revs, a bit slower for the big turbo, and bleeds off quickly.
             float target = throttle * Mathf.Clamp01((rpm - 2500f) / 4000f);
